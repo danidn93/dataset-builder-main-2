@@ -3,16 +3,20 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
 } from "react";
 
 import { useParams } from "react-router-dom";
 
 import Chart from "chart.js/auto";
+import html2canvas from "html2canvas";
+import { jsPDF } from "jspdf";
 
 import {
   Award,
   BarChart3,
   CheckCircle2,
+  FileText,
   GraduationCap,
   Loader2,
   ShieldCheck,
@@ -22,6 +26,8 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import logoUnemi from "@/assets/logo-unemi.png";
+import wallpaperUnemi from "@/assets/Wallpaper-UNEMI.png";
 
 const FACULTY_COLORS = [
   "#1976c9",
@@ -106,6 +112,16 @@ function displayFacultyName(
     "FACULTAD DE EDUCACIÓN": "FACE",
     "FACULTAD DE EDUCACION": "FACE",
     FACE: "FACE",
+
+    // NUEVO
+    "DIRECCIÓN DE INNOVACIÓN Y PROCESOS ACADÉMICOS": "DIPA",
+    "DIRECCION DE INNOVACION Y PROCESOS ACADEMICOS": "DIPA",
+    DIPA: "DIPA",
+
+    // NUEVO
+    "DIRECCIÓN DE EVALUACION Y PERFECCIONAMIENTO ACADEMICO": "DIPA",
+    "DIRECCION DE EVALUACIÓN Y PERFECCIONAMIENTO ACADEMICO": "DIPA",
+    DEPA: "DIPA",
   };
 
   if (facultyNameMap[normalizedName]) {
@@ -195,6 +211,7 @@ function wrapText(
 function useAnimatedNumber(
   finalValue: number,
   duration = 1600,
+  resetKey = 0,
 ): number {
   const [displayValue, setDisplayValue] =
     useState(0);
@@ -241,7 +258,7 @@ function useAnimatedNumber(
     return () => {
       cancelAnimationFrame(animationFrame);
     };
-  }, [finalValue, duration]);
+  }, [finalValue, duration, resetKey]);
 
   return displayValue;
 }
@@ -343,6 +360,40 @@ function RankingRibbon({
 export default function AnimatedDatasetInfographic() {
   const { versionId } = useParams();
 
+  const infographicRef =
+    useRef<HTMLElement | null>(null);
+
+  const toolbarRef =
+    useRef<HTMLDivElement | null>(null);
+
+  const viewportRef =
+    useRef<HTMLDivElement | null>(null);
+
+  const [isMobile, setIsMobile] =
+    useState(() =>
+      typeof window !== "undefined"
+        ? window.innerWidth < 768
+        : false,
+    );
+
+  const [desktopScale, setDesktopScale] =
+    useState(1);
+
+  const [infographicSize, setInfographicSize] =
+    useState({
+      width: 1536,
+      height: 0,
+    });
+
+  const [animationKey, setAnimationKey] =
+    useState(0);
+
+  const [exportingPdf, setExportingPdf] =
+    useState(false);
+
+  const [exportError, setExportError] =
+    useState("");
+
   const facultyCanvas =
     useRef<HTMLCanvasElement | null>(null);
 
@@ -376,18 +427,24 @@ export default function AnimatedDatasetInfographic() {
     const previousBackground =
       document.body.style.background;
 
-    const previousOverflow =
+    const previousOverflowX =
       document.body.style.overflowX;
+
+    const previousOverflowY =
+      document.body.style.overflowY;
 
     document.title =
       "Resultados de satisfacción";
 
     document.body.style.margin = "0";
     document.body.style.background =
-      "#e9eef2";
+      "#ffffff";
 
     document.body.style.overflowX =
-      "auto";
+      "hidden";
+
+    document.body.style.overflowY =
+      "hidden";
 
     return () => {
       document.title = previousTitle;
@@ -399,9 +456,117 @@ export default function AnimatedDatasetInfographic() {
         previousBackground;
 
       document.body.style.overflowX =
-        previousOverflow;
+        previousOverflowX;
+
+      document.body.style.overflowY =
+        previousOverflowY;
     };
   }, []);
+
+  useEffect(() => {
+    let resizeFrame = 0;
+
+    const updateResponsiveLayout = () => {
+      cancelAnimationFrame(resizeFrame);
+
+      resizeFrame = requestAnimationFrame(() => {
+        const mobile = window.innerWidth < 768;
+        setIsMobile(mobile);
+
+        const viewport = viewportRef.current;
+        const infographic = infographicRef.current;
+
+        if (!viewport || !infographic) {
+          return;
+        }
+
+        if (mobile) {
+          setDesktopScale(1);
+          setInfographicSize({
+            width: viewport.clientWidth,
+            height: infographic.scrollHeight,
+          });
+          return;
+        }
+
+        const naturalWidth = 1536;
+        const naturalHeight = Math.max(
+          infographic.scrollHeight,
+          infographic.getBoundingClientRect().height,
+          1,
+        );
+
+        const availableWidth = Math.max(
+          viewport.clientWidth - 24,
+          1,
+        );
+
+        /*
+         * En la vista web se ajusta únicamente al ancho.
+         * La altura conserva su proporción y el usuario puede
+         * recorrer el contenido mediante scroll vertical.
+         */
+        const nextScale = Math.min(
+          availableWidth / naturalWidth,
+          1,
+        );
+
+        setDesktopScale(
+          Number.isFinite(nextScale)
+            ? Math.max(nextScale, 0.1)
+            : 1,
+        );
+
+        setInfographicSize({
+          width: naturalWidth,
+          height: naturalHeight,
+        });
+      });
+    };
+
+    updateResponsiveLayout();
+
+    const resizeObserver = new ResizeObserver(
+      updateResponsiveLayout,
+    );
+
+    if (viewportRef.current) {
+      resizeObserver.observe(viewportRef.current);
+    }
+
+    if (toolbarRef.current) {
+      resizeObserver.observe(toolbarRef.current);
+    }
+
+    if (infographicRef.current) {
+      resizeObserver.observe(infographicRef.current);
+    }
+
+    window.addEventListener(
+      "resize",
+      updateResponsiveLayout,
+    );
+
+    window.addEventListener(
+      "orientationchange",
+      updateResponsiveLayout,
+    );
+
+    return () => {
+      cancelAnimationFrame(resizeFrame);
+      resizeObserver.disconnect();
+
+      window.removeEventListener(
+        "resize",
+        updateResponsiveLayout,
+      );
+
+      window.removeEventListener(
+        "orientationchange",
+        updateResponsiveLayout,
+      );
+    };
+  }, [data, animationKey]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -666,16 +831,46 @@ export default function AnimatedDatasetInfographic() {
         .slice(0, 3);
     }, [criterionSummaries]);
 
+  const isDocente = useMemo(() => {
+    const normalizedDatasetName = String(
+      data?.datasetName || "",
+    )
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("es");
+
+    return normalizedDatasetName.includes(
+      "docente",
+    );
+  }, [data?.datasetName]);
+
+  const audienceLabels = useMemo(
+    () => ({
+      satisfaction: isDocente
+        ? "Resultados de satisfacción docente"
+        : "Resultados de satisfacción estudiantil",
+      experience: isDocente
+        ? "Aspectos clave de la experiencia docente"
+        : "Aspectos clave de la experiencia estudiantil",
+      listening: isDocente
+        ? "Escuchamos a nuestros docentes para"
+        : "Escuchamos a nuestros estudiantes para",
+    }),
+    [isDocente],
+  );
+
   const animatedGlobal =
     useAnimatedNumber(
       data?.global || 0,
       1700,
+      animationKey,
     );
 
   const animatedBest =
     useAnimatedNumber(
       bestCriterion?.promedio || 0,
       1500,
+      animationKey,
     );
 
   const animatedImprovement =
@@ -683,6 +878,7 @@ export default function AnimatedDatasetInfographic() {
       improvementCriterion?.promedio ||
         0,
       1500,
+      animationKey,
     );
 
   useEffect(() => {
@@ -1214,7 +1410,220 @@ export default function AnimatedDatasetInfographic() {
       facultyChart.current = null;
       radarChart.current = null;
     };
-  }, [data]);
+  }, [data, animationKey]);
+
+  const buildFileName = (extension: string) => {
+    const safePeriod = String(data?.periodo || "resultado")
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, "-");
+
+    return `resultados-satisfaccion-${safePeriod}.${extension}`;
+  };
+
+  const captureInfographic = async (scale = 2) => {
+    const infographic = infographicRef.current;
+
+    if (!infographic) {
+      throw new Error("No se encontró la infografía para exportar.");
+    }
+
+    const exportWidth = 1536;
+    const exportHeight = Math.max(infographic.scrollHeight, 1);
+
+    return html2canvas(infographic, {
+      backgroundColor: null,
+      scale,
+      useCORS: true,
+      allowTaint: false,
+      logging: false,
+      width: exportWidth,
+      height: exportHeight,
+      windowWidth: exportWidth,
+      windowHeight: exportHeight,
+      scrollX: 0,
+      scrollY: 0,
+      onclone: (clonedDocument) => {
+        const clonedInfographic = clonedDocument.querySelector(
+          ".infographic-page",
+        ) as HTMLElement | null;
+
+        if (clonedInfographic) {
+          clonedInfographic.style.width = `${exportWidth}px`;
+          clonedInfographic.style.maxWidth = "none";
+          clonedInfographic.style.animation = "none";
+          clonedInfographic.style.opacity = "1";
+          clonedInfographic.style.transform = "none";
+          clonedInfographic.style.transformOrigin = "top left";
+          clonedInfographic.style.boxShadow = "none";
+          clonedInfographic.style.background = "transparent";
+          clonedInfographic.style.backgroundImage = "none";
+        }
+
+        clonedDocument
+          .querySelectorAll<HTMLElement>(".infographic-card, .infographic-icon")
+          .forEach((element) => {
+            element.style.animation = "none";
+            element.style.opacity = "1";
+            element.style.transform = "none";
+          });
+      },
+    });
+  };
+
+  const loadHtmlImage = (source: string): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.crossOrigin = "anonymous";
+      image.onload = () => resolve(image);
+      image.onerror = () =>
+        reject(new Error("No se pudo cargar el fondo institucional."));
+      image.src = source;
+    });
+  };
+
+  /**
+   * Construye el wallpaper con su proporción original 16:9.
+   * No se recorta ni se estira. Únicamente se cubre el logotipo central
+   * para conservar las franjas azules y naranjas completas.
+   */
+  const createPdfWallpaper = async (): Promise<{
+    dataUrl: string;
+    width: number;
+    height: number;
+  }> => {
+    const image = await loadHtmlImage(wallpaperUnemi);
+    const pixelWidth = image.naturalWidth || 1920;
+    const pixelHeight = image.naturalHeight || 1080;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      throw new Error("No se pudo preparar el fondo del PDF.");
+    }
+
+    context.drawImage(image, 0, 0, pixelWidth, pixelHeight);
+
+    /*
+     * Cubre únicamente el logotipo central de Wallpaper-UNEMI.png.
+     * El área queda integrada con el blanco suave del propio wallpaper.
+     */
+    const coverWidth = pixelWidth * 0.31;
+    const coverHeight = pixelHeight * 0.16;
+    const coverX = (pixelWidth - coverWidth) / 2;
+    const coverY = (pixelHeight - coverHeight) / 2;
+
+    const gradient = context.createLinearGradient(
+      coverX,
+      coverY,
+      coverX + coverWidth,
+      coverY + coverHeight,
+    );
+
+    gradient.addColorStop(0, "rgba(251, 251, 251, 0.99)");
+    gradient.addColorStop(0.5, "rgba(250, 250, 250, 1)");
+    gradient.addColorStop(1, "rgba(248, 249, 250, 0.99)");
+
+    context.fillStyle = gradient;
+    context.fillRect(coverX, coverY, coverWidth, coverHeight);
+
+    return {
+      dataUrl: canvas.toDataURL("image/png", 1),
+      width: pixelWidth,
+      height: pixelHeight,
+    };
+  };
+
+  const handleDownloadPdf = async () => {
+    try {
+      setExportingPdf(true);
+      setExportError("");
+
+      await document.fonts?.ready;
+
+      const [canvas, wallpaper] = await Promise.all([
+        captureInfographic(2),
+        createPdfWallpaper(),
+      ]);
+
+      const imageData = canvas.toDataURL("image/png", 1);
+
+      /*
+       * El PDF adopta exactamente la proporción original del wallpaper.
+       * De esta forma las franjas laterales se ven completas y no quedan
+       * extendidas, recortadas ni pegadas a los extremos de una hoja A4.
+       */
+      const pdf = new jsPDF({
+        orientation: "landscape",
+        unit: "px",
+        format: [wallpaper.width, wallpaper.height],
+        hotfixes: ["px_scaling"],
+        compress: true,
+      });
+
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      pdf.addImage(
+        wallpaper.dataUrl,
+        "PNG",
+        0,
+        0,
+        pageWidth,
+        pageHeight,
+        "pdf-wallpaper",
+        "FAST",
+      );
+
+      /*
+       * Zona segura del wallpaper: deja visibles las franjas institucionales
+       * laterales y un pequeño respiro superior e inferior.
+       */
+      const safeLeft = pageWidth * 0.095;
+      const safeRight = pageWidth * 0.095;
+      const safeTop = pageHeight * 0.02;
+      const safeBottom = pageHeight * 0.02;
+
+      const availableWidth = pageWidth - safeLeft - safeRight;
+      const availableHeight = pageHeight - safeTop - safeBottom;
+      const imageRatio = canvas.width / canvas.height;
+      const availableRatio = availableWidth / availableHeight;
+
+      let renderWidth = availableWidth;
+      let renderHeight = renderWidth / imageRatio;
+
+      if (imageRatio < availableRatio) {
+        renderHeight = availableHeight;
+        renderWidth = renderHeight * imageRatio;
+      }
+
+      const offsetX = safeLeft + (availableWidth - renderWidth) / 2;
+      const offsetY = safeTop + (availableHeight - renderHeight) / 2;
+
+      pdf.addImage(
+        imageData,
+        "PNG",
+        offsetX,
+        offsetY,
+        renderWidth,
+        renderHeight,
+        "infographic-content",
+        "FAST",
+      );
+
+      pdf.save(buildFileName("pdf"));
+    } catch (error: any) {
+      console.error("Error al exportar PDF:", error);
+      setExportError(
+        error?.message || "No se pudo generar el PDF.",
+      );
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -1248,18 +1657,21 @@ export default function AnimatedDatasetInfographic() {
   }
 
   return (
-    <div className="min-h-screen overflow-x-auto bg-[#e9eef2]">
+    <div
+      className="unemi-wallpaper-clean flex h-[100dvh] w-full flex-col overflow-hidden bg-[#f8fafc]"
+      style={{
+        "--unemi-wallpaper": `url(${wallpaperUnemi})`,
+      } as CSSProperties}
+    >
       <style>
         {`
           @keyframes infographicPageEnter {
             from {
               opacity: 0;
-              transform: scale(0.985);
             }
 
             to {
               opacity: 1;
-              transform: scale(1);
             }
           }
 
@@ -1284,6 +1696,56 @@ export default function AnimatedDatasetInfographic() {
             50% {
               transform: scale(1.07);
             }
+          }
+
+          /*
+           * Usa Wallpaper-UNEMI.png como marco institucional, pero sustituye
+           * completamente su área blanca central por una textura equivalente.
+           * Así desaparece el logotipo central sin alterar las franjas laterales.
+           * La misma composición se captura en html2canvas y se conserva en PDF.
+           */
+          .unemi-wallpaper-clean {
+            position: relative;
+            isolation: isolate;
+            background-color: #f8fafc;
+            background-image: var(--unemi-wallpaper);
+            background-position: center;
+            background-repeat: no-repeat;
+            background-size: cover;
+          }
+
+          .unemi-wallpaper-clean::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            left: 11.5%;
+            right: 11.5%;
+            background-color: #fbfbfb;
+            background-image:
+              radial-gradient(circle at 18% 34%, rgba(9, 54, 91, 0.055) 0 2px, transparent 2.6px),
+              radial-gradient(circle at 80% 9%, rgba(9, 54, 91, 0.045) 0 2px, transparent 2.6px),
+              linear-gradient(135deg, transparent 0 12%, rgba(6, 47, 89, 0.025) 12% 24%, transparent 24% 100%),
+              linear-gradient(315deg, transparent 0 12%, rgba(6, 47, 89, 0.022) 12% 24%, transparent 24% 100%),
+              linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(248, 250, 252, 0.99));
+            background-size:
+              18px 18px,
+              18px 18px,
+              100% 100%,
+              100% 100%,
+              100% 100%;
+            background-position:
+              left bottom,
+              right top,
+              center,
+              center,
+              center;
+          }
+
+          .unemi-wallpaper-clean > * {
+            position: relative;
+            z-index: 1;
           }
 
           .infographic-page {
@@ -1311,6 +1773,35 @@ export default function AnimatedDatasetInfographic() {
               infinite;
           }
 
+          .infographic-desktop-stage {
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            min-height: 0;
+            width: 100%;
+          }
+
+          .infographic-page canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+            max-width: 100%;
+          }
+
+          .infographic-page img {
+            image-rendering: auto;
+          }
+
+          @media (max-width: 767px) {
+            .infographic-page {
+              animation-duration: 450ms;
+            }
+
+            .infographic-card {
+              animation-duration: 500ms;
+            }
+          }
+
           @media print {
             body {
               background: white !important;
@@ -1324,38 +1815,113 @@ export default function AnimatedDatasetInfographic() {
         `}
       </style>
 
-      <main className="infographic-page mx-auto min-w-[1280px] max-w-[1536px] bg-white shadow-2xl">
-        <header className="relative overflow-hidden bg-gradient-to-r from-[#062f59] via-[#064273] to-[#032a50] px-8 py-5 text-white">
+      <div
+        ref={toolbarRef}
+        className="z-50 shrink-0 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur sm:px-4 sm:py-3"
+      >
+        <div className="mx-auto flex max-w-[1536px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div>
+            <div className="text-sm font-black text-[#07365f]">
+              Descargar infografía
+            </div>
+
+            <div className="text-xs text-slate-500">
+              El PDF se genera en una sola hoja horizontal con la proporción exacta del fondo institucional.
+            </div>
+          </div>
+
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={exportingPdf}
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-lg bg-[#07365f] px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-[#0a4c7f] disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:py-2.5 sm:text-sm"
+            >
+              {exportingPdf ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4" />
+              )}
+
+              {exportingPdf ? "Generando PDF..." : "Descargar PDF"}
+            </button>
+
+
+          </div>
+        </div>
+
+        {exportError ? (
+          <div className="mx-auto mt-2 max-w-[1536px] rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+            {exportError}
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        ref={viewportRef}
+        className={[
+          "relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto",
+          isMobile
+            ? ""
+            : "infographic-desktop-stage px-3 py-3",
+        ].join(" ")}
+      >
+        <div
+          className={isMobile ? "w-full" : "relative mx-auto shrink-0"}
+          style={
+            isMobile
+              ? undefined
+              : {
+                  width: `${infographicSize.width * desktopScale}px`,
+                  height: `${infographicSize.height * desktopScale}px`,
+                }
+          }
+        >
+          <div
+            className={isMobile ? "w-full" : "origin-top-left"}
+            style={
+              isMobile
+                ? undefined
+                : {
+                    transform: `scale(${desktopScale})`,
+                    transformOrigin: "top left",
+                  }
+            }
+          >
+      <main
+        key={animationKey}
+        ref={infographicRef}
+        className="infographic-page w-full bg-transparent md:w-[1536px]"
+      >
+        <header className="relative overflow-hidden bg-gradient-to-r from-[#062f59] via-[#064273] to-[#032a50] px-4 py-4 text-white md:px-8 md:py-5">
           <div className="absolute inset-0 opacity-10">
             <div className="absolute -left-20 -top-24 h-64 w-64 rounded-full border-[32px] border-cyan-300" />
 
             <div className="absolute -bottom-32 right-48 h-72 w-72 rounded-full border-[34px] border-blue-300" />
           </div>
 
-          <div className="relative grid grid-cols-[230px_1fr_220px] items-center gap-6">
-            <div>
-              <div className="text-[48px] font-black leading-none tracking-tight">
-                UNEMI
-              </div>
-
-              <div className="mt-1 text-[11px] font-semibold uppercase">
-                Universidad Estatal de Milagro
-              </div>
+          <div className="relative grid grid-cols-1 items-center gap-4 text-center md:grid-cols-[230px_1fr_220px] md:gap-6 md:text-left">
+            <div className="flex items-center justify-center md:justify-start">
+              <img
+                src={logoUnemi}
+                alt="Universidad Estatal de Milagro"
+                className="h-auto max-h-[76px] w-auto max-w-[220px] object-contain sm:max-h-[84px] md:max-h-[92px] md:max-w-[230px]"
+              />
             </div>
 
             <div className="text-center">
-              <h1 className="text-[32px] font-black uppercase tracking-tight">
-                Resultados de satisfacción estudiantil{" "}
+              <h1 className="text-[22px] font-black uppercase tracking-tight sm:text-[27px] md:text-[32px]">
+                {audienceLabels.satisfaction}{" "}
                 {data.periodo ||
                   "2026"}
               </h1>
 
-              <p className="mt-1 text-[21px] font-semibold text-[#28b9e8]">
+              <p className="mt-1 text-[15px] font-semibold text-[#28b9e8] sm:text-[18px] md:text-[21px]">
                 UNEMI – Comprometidos con tu formación integral
               </p>
             </div>
 
-            <div className="text-right">
+            <div className="text-center md:text-right">
               <div className="text-[19px] font-black leading-tight">
                 ¡Evolución
                 <br />
@@ -1369,8 +1935,8 @@ export default function AnimatedDatasetInfographic() {
           </div>
         </header>
 
-        <div className="p-6">
-          <section className="grid grid-cols-[410px_1fr] gap-4">
+        <div className="p-3 sm:p-4 md:p-6">
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-[410px_1fr]">
             <article
               className="infographic-card overflow-hidden rounded-xl border border-[#1684be] bg-white shadow-sm"
               style={{
@@ -1381,13 +1947,13 @@ export default function AnimatedDatasetInfographic() {
                 Promedio general institucional
               </div>
 
-              <div className="flex min-h-[170px] items-center justify-center gap-7 px-6 py-5">
+              <div className="flex min-h-[170px] flex-col items-center justify-center gap-4 px-4 py-5 sm:flex-row sm:gap-7 sm:px-6">
                 <div className="infographic-icon flex h-24 w-24 items-center justify-center rounded-full bg-blue-50">
                   <Users className="h-16 w-16 text-[#1384c5]" />
                 </div>
 
                 <div className="text-center">
-                  <div className="text-[72px] font-black leading-none text-[#07365f]">
+                  <div className="text-[58px] font-black leading-none text-[#07365f] sm:text-[66px] md:text-[72px]">
                     {formatNumber(
                       animatedGlobal,
                     )}
@@ -1404,7 +1970,7 @@ export default function AnimatedDatasetInfographic() {
               </div>
             </article>
 
-            <div className="grid grid-cols-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm sm:grid-cols-2 md:grid-cols-4">
               <article
                 className="infographic-card flex min-h-[220px] flex-col items-center justify-center border-r border-slate-200 px-5 py-4 text-center"
                 style={{
@@ -1485,7 +2051,7 @@ export default function AnimatedDatasetInfographic() {
                 </div>
 
                 <p className="mt-1 text-[13px] leading-5 text-slate-800">
-                  Aspectos clave de la experiencia estudiantil
+                  {audienceLabels.experience}
                 </p>
               </article>
 
@@ -1524,7 +2090,7 @@ export default function AnimatedDatasetInfographic() {
             </div>
           </section>
 
-          <section className="mt-4 grid grid-cols-[405px_475px_1fr] gap-4">
+          <section className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-[405px_475px_1fr]">
             <article
               className="infographic-card overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
               style={{
@@ -1595,7 +2161,7 @@ export default function AnimatedDatasetInfographic() {
                 Promedio por facultad
               </div>
 
-              <div className="h-[380px] px-3 py-5">
+              <div className="h-[320px] min-w-0 px-3 py-4 sm:h-[360px] md:h-[380px] md:px-4 md:py-5">
                 <canvas
                   ref={facultyCanvas}
                 />
@@ -1603,7 +2169,7 @@ export default function AnimatedDatasetInfographic() {
             </article>
 
             <article
-              className="infographic-card row-span-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+              className="infographic-card overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:row-span-2"
               style={{
                 animationDelay:
                   "620ms",
@@ -1617,7 +2183,7 @@ export default function AnimatedDatasetInfographic() {
                 </span>
               </div>
 
-              <div className="flex h-[535px] flex-col px-3 pb-4 pt-3">
+              <div className="flex h-[470px] min-w-0 flex-col px-3 pb-4 pt-3 sm:h-[510px] md:h-[535px] md:px-4">
                 <div className="min-h-0 flex-1">
                   <canvas
                     ref={radarCanvas}
@@ -1667,7 +2233,7 @@ export default function AnimatedDatasetInfographic() {
               </div>
             </article>
 
-            <div className="col-span-2 grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-2">
               <article
                 className="infographic-card overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
                 style={{
@@ -1679,7 +2245,7 @@ export default function AnimatedDatasetInfographic() {
                   Fortalezas destacadas
                 </div>
 
-                <div className="grid min-h-[125px] grid-cols-2 divide-x divide-slate-200">
+                <div className="grid min-h-[125px] grid-cols-1 divide-y divide-slate-200 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
                   {strengths.map(
                     (criterion) => (
                       <div
@@ -1723,7 +2289,7 @@ export default function AnimatedDatasetInfographic() {
                   Oportunidades de mejora
                 </div>
 
-                <div className="grid min-h-[125px] grid-cols-3 divide-x divide-slate-200">
+                <div className="grid min-h-[125px] grid-cols-1 divide-y divide-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                   {opportunities.map(
                     (
                       criterion,
@@ -1767,15 +2333,15 @@ export default function AnimatedDatasetInfographic() {
           </section>
         </div>
 
-        <footer className="relative overflow-hidden bg-gradient-to-r from-[#063561] via-[#07497c] to-[#032e57] px-14 py-5 text-white">
-          <div className="relative flex items-center justify-between gap-10">
-            <div className="flex items-center gap-6">
+        <footer className="relative overflow-hidden bg-gradient-to-r from-[#063561] via-[#07497c] to-[#032e57] px-4 py-5 text-white sm:px-8 md:px-14">
+          <div className="relative flex flex-col items-center justify-between gap-5 text-center md:flex-row md:gap-10 md:text-left">
+            <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
               <div className="infographic-icon flex h-16 w-16 items-center justify-center rounded-full border-4 border-white">
                 <Target className="h-10 w-10" />
               </div>
 
-              <div className="text-[27px] font-bold">
-                Escuchamos a nuestros estudiantes para{" "}
+              <div className="text-[20px] font-bold sm:text-[23px] md:text-[27px]">
+                {audienceLabels.listening}{" "}
                 <span className="text-[#25bfe9]">
                   seguir mejorando
                 </span>{" "}
@@ -1791,6 +2357,9 @@ export default function AnimatedDatasetInfographic() {
           </div>
         </footer>
       </main>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
