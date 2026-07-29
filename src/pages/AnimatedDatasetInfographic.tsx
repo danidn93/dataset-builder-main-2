@@ -17,6 +17,7 @@ import {
   BarChart3,
   CheckCircle2,
   FileText,
+  ImageDown,
   GraduationCap,
   Loader2,
   ShieldCheck,
@@ -389,6 +390,9 @@ export default function AnimatedDatasetInfographic() {
     useState(0);
 
   const [exportingPdf, setExportingPdf] =
+    useState(false);
+
+  const [exportingImage, setExportingImage] =
     useState(false);
 
   const [exportError, setExportError] =
@@ -1420,6 +1424,29 @@ export default function AnimatedDatasetInfographic() {
     return `resultados-satisfaccion-${safePeriod}.${extension}`;
   };
 
+  const waitForExportReady = async () => {
+    await document.fonts?.ready;
+
+    await Promise.all(
+      Array.from(document.images).map((image) => {
+        if (image.complete) {
+          return Promise.resolve();
+        }
+
+        return new Promise<void>((resolve) => {
+          image.addEventListener("load", () => resolve(), { once: true });
+          image.addEventListener("error", () => resolve(), { once: true });
+        });
+      }),
+    );
+
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => resolve()),
+      ),
+    );
+  };
+
   const captureInfographic = async (scale = 2) => {
     const infographic = infographicRef.current;
 
@@ -1428,9 +1455,15 @@ export default function AnimatedDatasetInfographic() {
     }
 
     const exportWidth = 1536;
-    const exportHeight = Math.max(infographic.scrollHeight, 1);
+    await waitForExportReady();
 
-    return html2canvas(infographic, {
+    const exportHeight = Math.max(
+      infographic.scrollHeight,
+      Math.ceil(infographic.getBoundingClientRect().height),
+      1,
+    );
+
+    const canvas = await html2canvas(infographic, {
       backgroundColor: null,
       scale,
       useCORS: true,
@@ -1457,17 +1490,41 @@ export default function AnimatedDatasetInfographic() {
           clonedInfographic.style.boxShadow = "none";
           clonedInfographic.style.background = "transparent";
           clonedInfographic.style.backgroundImage = "none";
+          clonedInfographic.style.height = "auto";
+          clonedInfographic.style.overflow = "visible";
         }
+
+        clonedDocument
+          .querySelectorAll<HTMLElement>(
+            ".infographic-card, .infographic-icon, .infographic-page *",
+          )
+          .forEach((element) => {
+            element.style.animation = "none";
+            element.style.animationDelay = "0ms";
+            element.style.transition = "none";
+          });
 
         clonedDocument
           .querySelectorAll<HTMLElement>(".infographic-card, .infographic-icon")
           .forEach((element) => {
-            element.style.animation = "none";
             element.style.opacity = "1";
             element.style.transform = "none";
           });
+
+        clonedDocument
+          .querySelectorAll<HTMLElement>(".export-full-text")
+          .forEach((element) => {
+            element.style.display = "block";
+            element.style.overflow = "visible";
+            element.style.webkitLineClamp = "unset";
+            element.style.webkitBoxOrient = "initial";
+            element.style.maxHeight = "none";
+            element.style.whiteSpace = "normal";
+          });
       },
     });
+
+    return canvas;
   };
 
   const loadHtmlImage = (source: string): Promise<HTMLImageElement> => {
@@ -1537,12 +1594,99 @@ export default function AnimatedDatasetInfographic() {
     };
   };
 
+  const handleDownloadImage = async () => {
+    try {
+      setExportingImage(true);
+      setExportError("");
+
+      const [contentCanvas, wallpaper] = await Promise.all([
+        captureInfographic(2),
+        createPdfWallpaper(),
+      ]);
+
+      const outputCanvas = document.createElement("canvas");
+      outputCanvas.width = wallpaper.width;
+      outputCanvas.height = wallpaper.height;
+
+      const context = outputCanvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("No se pudo preparar la imagen.");
+      }
+
+      const wallpaperImage = await loadHtmlImage(wallpaper.dataUrl);
+      context.drawImage(
+        wallpaperImage,
+        0,
+        0,
+        outputCanvas.width,
+        outputCanvas.height,
+      );
+
+      const safeLeft = outputCanvas.width * 0.095;
+      const safeRight = outputCanvas.width * 0.095;
+      const safeTop = outputCanvas.height * 0.02;
+      const safeBottom = outputCanvas.height * 0.02;
+
+      const availableWidth =
+        outputCanvas.width - safeLeft - safeRight;
+      const availableHeight =
+        outputCanvas.height - safeTop - safeBottom;
+
+      const imageRatio = contentCanvas.width / contentCanvas.height;
+      const availableRatio = availableWidth / availableHeight;
+
+      let renderWidth = availableWidth;
+      let renderHeight = renderWidth / imageRatio;
+
+      if (imageRatio < availableRatio) {
+        renderHeight = availableHeight;
+        renderWidth = renderHeight * imageRatio;
+      }
+
+      const offsetX =
+        safeLeft + (availableWidth - renderWidth) / 2;
+      const offsetY =
+        safeTop + (availableHeight - renderHeight) / 2;
+
+      context.drawImage(
+        contentCanvas,
+        offsetX,
+        offsetY,
+        renderWidth,
+        renderHeight,
+      );
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        outputCanvas.toBlob(resolve, "image/png", 1),
+      );
+
+      if (!blob) {
+        throw new Error("No se pudo generar la imagen PNG.");
+      }
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = buildFileName("png");
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error: any) {
+      console.error("Error al exportar imagen:", error);
+      setExportError(
+        error?.message || "No se pudo generar la imagen.",
+      );
+    } finally {
+      setExportingImage(false);
+    }
+  };
+
   const handleDownloadPdf = async () => {
     try {
       setExportingPdf(true);
       setExportError("");
-
-      await document.fonts?.ready;
 
       const [canvas, wallpaper] = await Promise.all([
         captureInfographic(2),
@@ -1826,15 +1970,32 @@ export default function AnimatedDatasetInfographic() {
             </div>
 
             <div className="text-xs text-slate-500">
-              El PDF se genera en una sola hoja horizontal con la proporción exacta del fondo institucional.
+              El PDF y la imagen se generan con la misma proporción del fondo institucional y sin recortar textos.
             </div>
           </div>
 
-          <div className="flex items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadImage}
+              disabled={exportingImage || exportingPdf}
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-lg bg-[#1684be] px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-[#0f6fa1] disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:py-2.5 sm:text-sm"
+            >
+              {exportingImage ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ImageDown className="h-4 w-4" />
+              )}
+
+              {exportingImage
+                ? "Generando imagen..."
+                : "Descargar imagen"}
+            </button>
+
             <button
               type="button"
               onClick={handleDownloadPdf}
-              disabled={exportingPdf}
+              disabled={exportingPdf || exportingImage}
               className="inline-flex min-w-0 items-center justify-center gap-2 rounded-lg bg-[#07365f] px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-[#0a4c7f] disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:py-2.5 sm:text-sm"
             >
               {exportingPdf ? (
@@ -1994,7 +2155,7 @@ export default function AnimatedDatasetInfographic() {
                   )}
                 </div>
 
-                <p className="mt-1 line-clamp-3 text-[13px] leading-5 text-slate-800">
+                <p className="export-full-text mt-1 min-h-[60px] text-[13px] leading-5 text-slate-800 [overflow-wrap:anywhere]">
                   {bestCriterion?.nombre ||
                     "Sin información"}
                 </p>
@@ -2023,7 +2184,7 @@ export default function AnimatedDatasetInfographic() {
                   )}
                 </div>
 
-                <p className="mt-1 line-clamp-3 text-[13px] leading-5 text-slate-800">
+                <p className="export-full-text mt-1 min-h-[60px] text-[13px] leading-5 text-slate-800 [overflow-wrap:anywhere]">
                   {improvementCriterion?.nombre ||
                     "Sin información"}
                 </p>
