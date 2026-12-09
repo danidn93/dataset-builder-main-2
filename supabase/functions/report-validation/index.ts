@@ -10,12 +10,13 @@ Deno.serve(async req=>{
   if(req.method==="GET"){
    const id=new URL(req.url).searchParams.get("id")||"";
    if(!uuid.test(id))return json({error:"Código no válido"},400);
-   const {data,error}=await db.from("issued_reports").select("id,tipo,facultad,carrera,periodo,dedicacion,sha256,estado,created_at").eq("id",id).maybeSingle();
+   const {data,error}=await db.from("issued_reports").select("id,code,tipo,facultad,carrera,periodo,dedicacion,sha256,estado,created_at").eq("id",id).maybeSingle();
    if(error)throw error;
    if(!data)return json({error:"Informe no encontrado"},404);
    const signed=await db.storage.from("issued-reports").createSignedUrl(id+".pdf",300,{download:true});
    if(signed.error)throw signed.error;
-   return json({...data,download:signed.data.signedUrl});
+   const {id: _internalId, ...publicData} = data;
+   return json({...publicData,download:signed.data.signedUrl});
   }
   if(req.method!=="POST")return json({error:"Método no permitido"},405);
   const token=req.headers.get("Authorization")?.replace(/^Bearer /i,"")||"";
@@ -35,10 +36,15 @@ Deno.serve(async req=>{
    const origin=new URL(Deno.env.get("REPORT_PUBLIC_ORIGIN")||get("origin"));
    if(origin.protocol!=="https:" && !(origin.protocol==="http:"&&origin.hostname==="localhost"))return json({error:"Configure una URL pública HTTPS"},400);
    const id=crypto.randomUUID(),url=origin.origin+"/validar/"+id;
-   return json({id,url,qr:await QRCode.toDataURL(url,{width:360,margin:4,errorCorrectionLevel:"M"})});
+   const {data: reservation,error: re}=await db.from("report_code_reservations").insert({id,issued_by:user.id,version_id:versionId}).select("code").single();
+   if(re)throw re;
+   return json({id,code:reservation.code,url,qr:await QRCode.toDataURL(url,{width:480,margin:4,errorCorrectionLevel:"M",color:{dark:"#1c3247",light:"#ffffff"}})});
   }
   const id=get("id"),tipo=get("tipo"),pdf=body.get("pdf");
   if(!uuid.test(id)||!["Docente","Estudiantil"].includes(tipo)||!(pdf instanceof File)||pdf.size>10485760||pdf.size<5)return json({error:"Informe no válido"},400);
+  const {data:reservation,error:re}=await db.from("report_code_reservations").select("code").eq("id",id).eq("issued_by",user.id).eq("version_id",versionId).maybeSingle();
+  if(re)throw re;
+  if(!reservation)return json({error:"Código de emisión no reservado"},400);
   const bytes=await pdf.arrayBuffer();
   if(new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")return json({error:"Archivo no válido"},400);
   const sha256=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -46,7 +52,7 @@ Deno.serve(async req=>{
   if(Object.values(fields).some(v=>!v||v.length>500))return json({error:"Metadatos no válidos"},400);
   const upload=await db.storage.from("issued-reports").upload(id+".pdf",bytes,{contentType:"application/pdf",upsert:false});
   if(upload.error)throw upload.error;
-  const inserted=await db.from("issued_reports").insert({id,version_id:versionId,issued_by:user.id,tipo,sha256,...fields});
+  const inserted=await db.from("issued_reports").insert({id,version_id:versionId,issued_by:user.id,tipo,sha256,code:reservation.code,...fields});
   if(inserted.error){await db.storage.from("issued-reports").remove([id+".pdf"]);throw inserted.error;}
   return json({id,sha256});
  }catch(e){console.error(e);return json({error:"No se pudo procesar el informe"},500);}

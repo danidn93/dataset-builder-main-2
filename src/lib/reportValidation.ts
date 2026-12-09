@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-type Validation = { id: string; qr: string; url: string };
+type Validation = { id: string; code: string; qr: string; url: string };
 export const endpoint = import.meta.env.VITE_SUPABASE_URL + "/functions/v1/report-validation";
 export const apiKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 async function responseJson(response: Response) {
@@ -25,6 +25,6 @@ export async function emitirInforme(versionId: string, tipo: string, payload: { 
   await responseJson(await fetch(endpoint, {method:"POST",headers,body:form}));
   const url = URL.createObjectURL(pdf);
   const a = document.createElement("a");
-  a.href = url; a.download = "Informe_" + tipo + "_" + validation.id + ".pdf";
+  a.href = url; a.download = "Informe_" + tipo + "_" + validation.code + ".pdf";
   a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

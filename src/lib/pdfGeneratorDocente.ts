@@ -119,7 +119,7 @@ const drawJustifiedText = (
 export const generarReportePDFDocente = async (
   data: ReporteData,
   images: ReporteImages,
-  validation: { qr: string; url: string; id: string }
+  validation: { qr: string; url: string; id: string; code: string }
 ) => {
   // Calcular muestra si no fue proporcionada
   const muestra = data.muestra || 
@@ -462,21 +462,35 @@ export const generarReportePDFDocente = async (
     y += 5;
   });
 
-  y += 15;
-
-  // QR institucional (sin firmas).
-  const qrSize = 28;
-  if (y + qrSize + 8 > pageHeight - 18) {
+  y += 4;
+  // Bloque horizontal de validación institucional.
+  const qrSize = 29;
+  const blockHeight = 37;
+  if (y + blockHeight > pageHeight - 18) {
+    safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
     pdf.addPage();
     safeAddImage(images.portada, 0, 0, 210.1, 29);
     y = 45;
   }
-  pdf.addImage(validation.qr, "PNG", (pageWidth - qrSize) / 2, y, qrSize, qrSize);
-  pdf.link((pageWidth - qrSize) / 2, y, qrSize, qrSize, { url: validation.url });
-  pdf.setFontSize(9);
+  pdf.setDrawColor(220, 225, 229);
+  pdf.setLineWidth(0.25);
+  pdf.line(margin, y, pageWidth - margin, y);
+  const qrY = y + 6;
+  pdf.addImage(validation.qr, "PNG", margin, qrY, qrSize, qrSize);
+  pdf.link(margin, qrY, qrSize, qrSize, { url: validation.url });
+  const textX = margin + qrSize + 5;
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(11);
   pdf.setTextColor(...COLORES.azulUnemi);
-  pdf.text("Escanee para validar el informe", pageWidth / 2, y + qrSize + 4, { align: "center" });
-  pdf.text(validation.id, pageWidth / 2, y + qrSize + 9, { align: "center" });
+  pdf.text("Validación institucional", textX, qrY + 5);
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(9);
+  pdf.setTextColor(65, 75, 85);
+  const description = pdf.splitTextToSize("Documento generado por el Sistema de Informes de Satisfacción de la UNEMI.", pageWidth - margin - textX);
+  pdf.text(description, textX, qrY + 11);
+  const codeY = qrY + 11 + description.length * 4 + 1;
+  pdf.text("Código: " + validation.code, textX, codeY);
+  pdf.text("Escanee el QR para verificar su autenticidad.", textX, codeY + 5);
 
   // Footer final
   safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
