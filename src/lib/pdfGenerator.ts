@@ -118,7 +118,8 @@ const drawJustifiedText = (
 
 export const generarReportePDF = async (
   data: ReporteData,
-  images: ReporteImages
+  images: ReporteImages,
+  validation: { qr: string; url: string; id: string }
 ) => {
   // Calcular muestra si no fue proporcionada
   const muestra = data.muestra || 
@@ -449,47 +450,28 @@ export const generarReportePDF = async (
 
   y += 15;
 
-  // Espacio para firmas (3 columnas)
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(11);
-  pdf.setTextColor(3, 46, 69); // #032e45
-
-  const contentWidth = pageWidth - 2 * margin;
-  const columnaWidth = contentWidth / 3;
-  const lineWidth = 50; // Ancho de la línea de firma
-  const firmaY = y;
-
-  // Líneas para las firmas
-  pdf.setDrawColor(0, 0, 0);
-  
-  // Firma 1: Asistente
-  const firma1X = margin + (columnaWidth / 2) - (lineWidth / 2);
-  
-  const firma1Text = pdf.splitTextToSize("Asistente de Evaluación y Acreditación Institucional", columnaWidth - 5);
-  pdf.text(firma1Text, margin + (columnaWidth / 2), firmaY + 5, { align: "center" });
-
-  // Firma 2: Experto
-  const firma2X = margin + columnaWidth + (columnaWidth / 2) - (lineWidth / 2);
-  
-  const firma2Text = pdf.splitTextToSize("Experto de Evaluación y Acreditación Institucional", columnaWidth - 5);
-  pdf.text(firma2Text, margin + columnaWidth + (columnaWidth / 2), firmaY + 5, { align: "center" });
-
-  // Firma 3: Directora
-  const firma3X = margin + 2 * columnaWidth + (columnaWidth / 2) - (lineWidth / 2);
-  
-  const firma3Text = pdf.splitTextToSize("Directora de Aseguramiento de la Calidad", columnaWidth - 5);
-  pdf.text(firma3Text, margin + 2 * columnaWidth + (columnaWidth / 2), firmaY + 5, { align: "center" });
+  // QR institucional (sin firmas).
+  const qrSize = 28;
+  if (y + qrSize + 8 > pageHeight - 18) {
+    pdf.addPage();
+    safeAddImage(images.portada, 0, 0, 210.1, 29);
+    y = 45;
+  }
+  pdf.addImage(validation.qr, "PNG", (pageWidth - qrSize) / 2, y, qrSize, qrSize);
+  pdf.link((pageWidth - qrSize) / 2, y, qrSize, qrSize, { url: validation.url });
+  pdf.setFontSize(9);
+  pdf.setTextColor(...COLORES.azulUnemi);
+  pdf.text("Escanee para validar el informe", pageWidth / 2, y + qrSize + 4, { align: "center" });
+  pdf.text(validation.id, pageWidth / 2, y + qrSize + 9, { align: "center" });
 
   // Footer final
   safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
   pdf.setFontSize(10);
   pdf.setTextColor(...COLORES.gris);
-  pdf.text(`Página 5 de 5`, pageWidth - margin, pageHeight - 12, { align: "right" });
+  pdf.text(`Página ${pdf.getNumberOfPages()} de ${pdf.getNumberOfPages()}`, pageWidth - margin, pageHeight - 12, { align: "right" });
 
   // ============================================================
   // GUARDAR PDF
   // ============================================================
-  pdf.save(
-    `Reporte_Satisfaccion_${data.carrera.replace(/\s+/g, "_")}_${data.periodo}.pdf`
-  );
+  return pdf.output("blob");
 };

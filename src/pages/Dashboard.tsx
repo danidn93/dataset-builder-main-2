@@ -1,3 +1,5 @@
+import { emitirInforme } from "@/lib/reportValidation";
+import { toast } from "sonner";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Chart from "chart.js/auto";
@@ -106,6 +108,7 @@ export default function Dashboard() {
   const [selectedFacIdx, setSelectedFacIdx] = useState(0);
   const [selectedCarIdx, setSelectedCarIdx] = useState(0);
   const [modalPDF, setModalPDF] = useState(false);
+  const [issuingReport, setIssuingReport] = useState(false);
   const [pdfFacultadIdx, setPdfFacultadIdx] = useState(0);
   const [pdfCarreraIdx, setPdfCarreraIdx] = useState(0);
   const [pdfTipo, setPdfTipo] = useState<"Docente" | "Estudiantil">("Estudiantil");
@@ -680,8 +683,11 @@ export default function Dashboard() {
 
                 <Button
                   className="w-full h-11 text-base font-semibold font-aventura"
-                  onClick={() => {
-                    setModalPDF(false);
+                  disabled={issuingReport}
+                  onClick={async () => {
+                    if (issuingReport || !versionId) return;
+                    setIssuingReport(true);
+                    try {
 
                     const fac = data.facultades[pdfFacultadIdx];
                     const car = fac.carreras[pdfCarreraIdx];
@@ -706,14 +712,18 @@ export default function Dashboard() {
                       footer: footerImg,
                     };
 
-                    if (pdfTipo === "Docente") {
-                      generarReportePDFDocente(payload, assets);
-                    } else {
-                      generarReportePDF(payload, assets);
-                    }
+                    await emitirInforme(versionId, pdfTipo, payload, dedicacionSeleccionada,
+                      validation => pdfTipo === "Docente"
+                        ? generarReportePDFDocente(payload, assets, validation)
+                        : generarReportePDF(payload, assets, validation));
+                    setModalPDF(false);
+                    toast.success("Informe emitido correctamente");
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : "No se pudo emitir el informe");
+                    } finally { setIssuingReport(false); }
                   }}
                 >
-                  <FileDown className="mr-2 h-4 w-4" /> Generar Reporte
+                  <FileDown className="mr-2 h-4 w-4" /> {issuingReport ? "Emitiendo..." : "Generar Reporte"}
                 </Button>
               </div>
             </DialogContent>

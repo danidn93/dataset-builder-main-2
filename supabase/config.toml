@@ -15,3 +15,6 @@ verify_jwt = false
 [functions.create-public-dashboard-link]
 verify_jwt = false
 
+
+[functions.report-validation]
+verify_jwt = false

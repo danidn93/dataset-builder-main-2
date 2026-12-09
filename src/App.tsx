@@ -1,3 +1,4 @@
+import ValidarInforme from "./pages/ValidarInforme";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -43,6 +44,7 @@ const App = () => {
 
         <BrowserRouter>
           <Routes>
+            <Route path="/validar/:id" element={<ValidarInforme />} />
             <Route
               path="/login"
               element={<Login />}
