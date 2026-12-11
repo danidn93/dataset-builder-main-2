@@ -285,10 +285,45 @@ export const generarReportePDFDocente = async (
 
   y += 3;
 
-  // Lista de criterios
+  // Lista numerada con sangría francesa, ajuste de ancho y paginación.
+  const criterionNumberX = margin + 5;
+  const criterionTextX = criterionNumberX + 9;
+  const criterionWidth = pageWidth - margin - criterionTextX;
+  const criterionLineHeight = 5;
+  const methodologyBottom = pageHeight - 22;
+  const continueMethodology = () => {
+    safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
+    pdf.addPage();
+    safeAddImage(images.portada, 0, 0, 210.1, 29);
+    y = 45;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(14);
+    pdf.setTextColor(...COLORES.azulUnemi);
+    pdf.text("2. Metodología (continuación)", margin, y);
+    y += 8;
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(11);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text("Criterios evaluados (continuación):", margin, y);
+    y += 8;
+  };
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(11);
+  pdf.setTextColor(0, 0, 0);
   data.criterios.forEach((criterio, idx) => {
-    pdf.text(`${idx + 1}. ${criterio.nombre}.`, margin + 5, y);
-    y += 5;
+    const name = criterio.nombre.trim();
+    const text = /[.!?…]$/.test(name) ? name : name + ".";
+    const lines: string[] = pdf.splitTextToSize(text, criterionWidth);
+    const required = Math.max(1, lines.length) * criterionLineHeight + 2;
+    if (y + required > methodologyBottom && required <= methodologyBottom - 61) continueMethodology();
+    if (y > methodologyBottom) continueMethodology();
+    pdf.text(String(idx + 1) + ".", criterionNumberX, y);
+    for (const line of lines) {
+      if (y > methodologyBottom) continueMethodology();
+      pdf.text(line, criterionTextX, y);
+      y += criterionLineHeight;
+    }
+    y += 2;
   });
 
   // Footer desde página 3 (21.01cm x 0.79cm = 210mm x 7.9mm)
