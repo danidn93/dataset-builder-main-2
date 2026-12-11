@@ -5,6 +5,7 @@ const json = (data:unknown,status=200)=>new Response(JSON.stringify(data),{statu
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{headers:cors});
+ let stage="inicio";
  const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
  try {
   if(req.method==="GET"){
@@ -38,11 +39,12 @@ Deno.serve(async req=>{
   const {data:dataset,error:de}=await caller.from("datasets").select("id").eq("id",version.dataset_id).maybeSingle();
   if(de){console.error("Dataset access:",de);return json({error:"No se pudo verificar el acceso al dataset"},403);}
   if(!dataset)return json({error:"No autorizado para este dataset"},403);
+  stage="buscar informe existente";
   const fingerprint=get("fingerprint");
   if(!/^[0-9a-f]{64}$/.test(fingerprint))return json({error:"Huella de contenido no válida"},400);
   const identity={version_id:versionId,tipo:get("tipo"),scope:get("scope")||"carrera",facultad:get("facultad"),carrera:get("carrera"),periodo:get("periodo"),dedicacion:get("dedicacion"),fingerprint};
   const findOriginal=async()=>{
-   const {data,error}=await db.from("issued_reports").select("id,code").match(identity).eq("estado","vigente").limit(1).maybeSingle();
+   const {data,error}=await db.from("issued_reports").select("id,code").match(identity).eq("estado","vigente").order("created_at",{ascending:true}).limit(1).maybeSingle();
    if(error)throw error;
    if(!data)return null;
    const signed=await db.storage.from("issued-reports").createSignedUrl(data.id+".pdf",300);
@@ -51,6 +53,7 @@ Deno.serve(async req=>{
   };
   const original=await findOriginal();
   if(original)return json(original);
+  stage=prepare?"reservar código":"guardar PDF";
   if(prepare){
    const origin=new URL(Deno.env.get("REPORT_PUBLIC_ORIGIN")||get("origin"));
    if(origin.protocol!=="https:" && !(origin.protocol==="http:"&&origin.hostname==="localhost"))return json({error:"Configure una URL pública HTTPS"},400);
@@ -75,5 +78,5 @@ Deno.serve(async req=>{
   const inserted=await db.from("issued_reports").insert({id,version_id:versionId,issued_by:user.id,tipo,scope,sha256,fingerprint,code:reservation.code,...fields});
   if(inserted.error){await db.storage.from("issued-reports").remove([id+".pdf"]);if(inserted.error.code==="23505"){const existing=await findOriginal();if(existing)return json(existing);}throw inserted.error;}
   return json({id,sha256});
- }catch(e){console.error(e);return json({error:"No se pudo procesar el informe"},500);}
+ }catch(e){console.error("report-validation",stage,e);const code=typeof e==="object"&&e!==null&&"code" in e?String(e.code):"";return json({error:code==="42703"||code==="PGRST204"?"Falta aplicar la migración de reutilización de informes (fingerprint).":"No se pudo procesar el informe: "+stage,code:code||undefined},500);}
 });
