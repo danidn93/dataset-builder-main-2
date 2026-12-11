@@ -318,48 +318,63 @@ export const generarReportePDFDocente = async (
   y = drawJustifiedText(pdf, resultadosText, margin, y, pageWidth - 2 * margin);
   y += 8;
 
-  // Tabla de resultados con barras visuales
-  const maxBarWidth = 80; // Ancho de la barra
-  const maxTextWidth = 90; // Ancho máximo para el texto del criterio
-  const barStartX = margin + maxTextWidth + 10; // Espacio entre texto y barra
+  // Tres columnas dentro del ancho útil: criterio, barra y porcentaje.
+  const usableWidth = pageWidth - 2 * margin;
+  const columnGap = 4;
+  const valueWidth = 23;
+  const maxTextWidth = usableWidth * 0.54;
+  const barStartX = margin + maxTextWidth + columnGap;
+  const maxBarWidth = usableWidth - maxTextWidth - valueWidth - 2 * columnGap;
+  const resultsBottom = pageHeight - 22;
+  const continueResults = () => {
+    safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
+    pdf.addPage();
+    safeAddImage(images.portada, 0, 0, 210.1, 29);
+    y = 45;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(14);
+    pdf.setTextColor(...COLORES.azulUnemi);
+    pdf.text("3. Resultados (continuación)", margin, y);
+    y += 9;
+  };
   const criteriosOrdenados = [...data.criterios].sort((a, b) => a.valor - b.valor);
-
-  criteriosOrdenados.forEach((criterio) => {
-    // Nombre del criterio (permitir hasta 2 líneas)
+  for (const criterio of criteriosOrdenados) {
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(10);
-    pdf.setTextColor(0, 0, 0);
-    
-    const nombreLines = pdf.splitTextToSize(criterio.nombre, maxTextWidth);
-    const lineHeight = 5;
-    const criterioHeight = Math.max(nombreLines.length * lineHeight, 10); // Altura mínima de 10mm
-    
-    pdf.text(nombreLines, margin, y + (criterioHeight / 2) - (nombreLines.length * lineHeight / 2) + 3);
-    
-    // Barra visual (centrada verticalmente)
-    const barY = y + (criterioHeight / 2) - 2.5;
-    const barWidth = (criterio.valor / 100) * maxBarWidth;
-    pdf.setFillColor(...COLORES.azulClaro);
-    pdf.rect(barStartX, barY, barWidth, 5, "F");
-    
-    // Valor numérico (alineado a la derecha)
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(11);
-    pdf.text(criterio.valor.toFixed(2), pageWidth - margin, y + (criterioHeight / 2) + 1, { align: "right" });
-    
-    y += criterioHeight + 2;
-  });
+    const lines: string[] = pdf.splitTextToSize(criterio.nombre, maxTextWidth);
+    const lineHeight = 4.5;
+    let remaining = lines.length ? lines : [""];
+    let first = true;
+    while (remaining.length) {
+      if (y + Math.min(Math.max(remaining.length * lineHeight + 3, 10), 35) > resultsBottom) continueResults();
+      const capacity = Math.max(1, Math.floor((resultsBottom - y - 3) / lineHeight));
+      const chunk = remaining.slice(0, capacity);
+      remaining = remaining.slice(chunk.length);
+      const rowHeight = Math.max(chunk.length * lineHeight + 3, 10);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(10);
+      pdf.setTextColor(0, 0, 0);
+      const baseline = y + (rowHeight - chunk.length * lineHeight) / 2 + 3;
+      chunk.forEach((line, i) => pdf.text(line, margin, baseline + i * lineHeight));
+      if (first) {
+        const barY = y + rowHeight / 2 - 2.5;
+        const value = Number.isFinite(criterio.valor) ? criterio.valor : 0;
+        pdf.setFillColor(235, 239, 243);
+        pdf.rect(barStartX, barY, maxBarWidth, 5, "F");
+        pdf.setFillColor(...COLORES.azulClaro);
+        pdf.rect(barStartX, barY, Math.max(0, Math.min(100, value)) / 100 * maxBarWidth, 5, "F");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(10);
+        pdf.text(value.toFixed(2) + "%", pageWidth - margin, y + rowHeight / 2 + 1, { align: "right" });
+      }
+      first = false;
+      y += rowHeight + 2;
+      if (remaining.length) continueResults();
+    }
+  }
+  y += 8;
+  if (y + 65 > resultsBottom) continueResults();
 
-  y += 10;
-
-  // Escala de referencia (0-100)
-  pdf.setFontSize(9);
-  pdf.setTextColor(...COLORES.gris);
-  const escalaY = y;
-  const escalaStartX = pageWidth - margin - maxBarWidth;
-  
-
-  
   // Porcentaje General de Satisfacción
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(14);
@@ -374,7 +389,7 @@ export const generarReportePDFDocente = async (
   const satisfaccionText = `El promedio general de satisfacción obtenido por ${subject} fue de ${data.promedioGeneral.toFixed(2)} puntos sobre 5, equivalente a un ${data.porcentajeSatisfaccion.toFixed(1)}% de satisfacción global.`;
   const satisfaccionLines = pdf.splitTextToSize(satisfaccionText, pageWidth - 2 * margin);
   y = drawJustifiedText(pdf, satisfaccionText, margin, y, pageWidth - 2 * margin);
-  y += satisfaccionLines.length * 5 + 5;
+  y += 5;
 
   const fortalezasText = "Las fortalezas más destacadas se identifican según los promedios más altos de las áreas evaluadas, mientras que las oportunidades de mejora corresponden a los aspectos con puntuaciones más bajas.";
   const fortalezasLines = pdf.splitTextToSize(fortalezasText, pageWidth - 2 * margin);
