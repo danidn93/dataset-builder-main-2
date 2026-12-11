@@ -8,6 +8,8 @@ export interface CriterioData {
 export interface ReporteData {
   facultad: string;
   carrera: string;
+  scope?: "carrera"|"facultad"|"institucional";
+  comparison?: {nombre:string;nivel:string;muestra:number;porcentajeSatisfaccion:number;criterios:CriterioData[]}[];
   periodo: string;
   muestra?: number; // Opcional, se calcula si no se proporciona
   criterios: CriterioData[];
@@ -122,9 +124,10 @@ export const generarReportePDF = async (
   validation: { qr: string; url: string; id: string; code: string }
 ) => {
   // Calcular muestra si no fue proporcionada
-  const muestra = data.muestra || 
+  const muestra = data.muestra ?? 
     (data.conteo ? calcularMuestraDesdeConteo(data.conteo, data.facultad, data.carrera) : 0);
 
+  const subject = data.scope === "institucional" ? "la institución" : data.scope === "facultad" ? "la facultad " + data.facultad : "la carrera de " + data.carrera;
   const pdf = new jsPDF("p", "mm", "a4");
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -211,7 +214,6 @@ export const generarReportePDF = async (
   // Footer con número de página
   pdf.setFontSize(10);
   pdf.setTextColor(...COLORES.gris);
-  pdf.text(`Página 2 de 5`, pageWidth - margin, pageHeight - 10, { align: "right" });
 
   // ============================================================
   // PÁGINA 3: INTRODUCCIÓN Y METODOLOGÍA
@@ -233,7 +235,7 @@ export const generarReportePDF = async (
   pdf.setTextColor(...COLORES.azulUnemi);
   pdf.text(`Facultad: ${data.facultad}`, margin, y);
   y += 8;
-  pdf.text(`Carrera: ${data.carrera}`, margin, y);
+  pdf.text(`Alcance: ${data.scope === "institucional" ? "Institucional" : data.scope === "facultad" ? "Facultad" : data.carrera}`, margin, y);
   y += 8;
   pdf.text(`Periodo: ${data.periodo}`, margin, y);
   y += 15;
@@ -247,7 +249,7 @@ export const generarReportePDF = async (
   pdf.setFontSize(11);
   pdf.setTextColor(0, 0, 0);
 
-  const introText = `En el marco del fortalecimiento de la calidad académica y de los servicios institucionales, la Dirección de Aseguramiento de la Calidad aplicó la Encuesta de Satisfacción Estudiantil correspondiente al ${data.periodo} a la carrera de ${data.carrera} con el propósito de evaluar el nivel de satisfacción de los estudiantes y establecer acciones de mejora.`;
+  const introText = `En el marco del fortalecimiento de la calidad académica y de los servicios institucionales, la Dirección de Aseguramiento de la Calidad aplicó la Encuesta de Satisfacción Estudiantil correspondiente al ${data.periodo} a ${subject} con el propósito de evaluar el nivel de satisfacción de los estudiantes y establecer acciones de mejora.`;
   
   y = drawJustifiedText(pdf, introText, margin, y, pageWidth - 2 * margin);
   y += 5;
@@ -269,7 +271,7 @@ export const generarReportePDF = async (
 
   const metodologiaItems = [
     `Instrumento: Encuesta en línea con escala de Likert de 5 niveles: (20: Muy insatisfecho – 100: Muy satisfecho).`,
-    `Población objetivo: Estudiantes matriculados en ${data.carrera}.`,
+    `Población objetivo: Estudiantes de ${subject}.`,
     `Muestra efectiva: ${muestra} estudiantes respondieron la encuesta.`,
     `Periodo de aplicación: ${data.periodo}`,
     `Criterios evaluados:`
@@ -293,7 +295,6 @@ export const generarReportePDF = async (
   safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
   pdf.setFontSize(10);
   pdf.setTextColor(...COLORES.gris);
-  pdf.text(`Página 3 de 5`, pageWidth - margin, pageHeight - 12, { align: "right" });
 
   // ============================================================
   // PÁGINA 4: RESULTADOS
@@ -370,7 +371,7 @@ export const generarReportePDF = async (
   pdf.setFontSize(11);
   pdf.setTextColor(0, 0, 0);
   
-  const satisfaccionText = `El promedio general de satisfacción obtenido por la carrera de ${data.carrera} fue de ${data.promedioGeneral.toFixed(2)} puntos sobre 5, equivalente a un ${data.porcentajeSatisfaccion.toFixed(1)}% de satisfacción global.`;
+  const satisfaccionText = `El promedio general de satisfacción obtenido por ${subject} fue de ${data.promedioGeneral.toFixed(2)} puntos sobre 5, equivalente a un ${data.porcentajeSatisfaccion.toFixed(1)}% de satisfacción global.`;
   const satisfaccionLines = pdf.splitTextToSize(satisfaccionText, pageWidth - 2 * margin);
   y = drawJustifiedText(pdf, satisfaccionText, margin, y, pageWidth - 2 * margin);
   y += satisfaccionLines.length * 5 + 5;
@@ -383,7 +384,6 @@ export const generarReportePDF = async (
   safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
   pdf.setFontSize(10);
   pdf.setTextColor(...COLORES.gris);
-  pdf.text(`Página 4 de 5`, pageWidth - margin, pageHeight - 12, { align: "right" });
 
   // ============================================================
   // PÁGINA 5: CONCLUSIONES Y RECOMENDACIONES
@@ -405,7 +405,7 @@ export const generarReportePDF = async (
   pdf.setTextColor(0, 0, 0);
 
   const conclusionesTexts = [
-    `La carrera de ${data.carrera} alcanzó un nivel de satisfacción del ${data.porcentajeSatisfaccion.toFixed(1)}%, reflejando una percepción positiva por parte de los estudiantes.`,
+    `${subject.charAt(0).toUpperCase() + subject.slice(1)} alcanzó un nivel de satisfacción del ${data.porcentajeSatisfaccion.toFixed(1)}%, reflejando una percepción positiva por parte de los estudiantes.`,
     "Los aspectos mejor valorados representan fortalezas institucionales que deben ser mantenidas y consolidadas.",
     "Las áreas con menor puntuación requieren atención prioritaria para el desarrollo de estrategias de mejora continua."
   ];
@@ -435,8 +435,8 @@ export const generarReportePDF = async (
   const peoresCriterios = criteriosOrdenadosDesc.slice(-2).reverse();
 
   const recomendaciones = [
-    `Mantener y fortalecer los aspectos mejor evaluados: "${mejoresCriterios[0].nombre}" y "${mejoresCriterios[1].nombre}", mediante la asignación de recursos adecuados y el reconocimiento del trabajo realizado.`,
-    `Implementar planes de acción específicos para mejorar: "${peoresCriterios[0].nombre}" y "${peoresCriterios[1].nombre}", priorizando la asignación de recursos y el establecimiento de metas concretas.`,
+    `Mantener y fortalecer los aspectos mejor evaluados: "${mejoresCriterios[0].nombre}" y "${(mejoresCriterios[1] || mejoresCriterios[0]).nombre}", mediante la asignación de recursos adecuados y el reconocimiento del trabajo realizado.`,
+    `Implementar planes de acción específicos para mejorar: "${peoresCriterios[0].nombre}" y "${(peoresCriterios[1] || peoresCriterios[0]).nombre}", priorizando la asignación de recursos y el establecimiento de metas concretas.`,
     "Realizar un seguimiento periódico de los indicadores de satisfacción estudiantil para evaluar el impacto de las acciones implementadas.",
     "Socializar los resultados con la comunidad académica (docentes, estudiantes y autoridades) para promover la mejora continua y la toma de decisiones informadas.",
     "Implementar mecanismos de retroalimentación que permitan a los estudiantes participar activamente en los procesos de mejora institucional."
@@ -448,6 +448,27 @@ export const generarReportePDF = async (
     y += 5;
   });
 
+  if (data.comparison?.length) {
+    safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
+    const next = () => {pdf.addPage();safeAddImage(images.portada,0,0,210.1,29);y=45;};
+    next();
+    pdf.setFont("helvetica","bold");pdf.setFontSize(15);pdf.setTextColor(...COLORES.azulUnemi);
+    pdf.text("6. Resultados desagregados",margin,y);y+=10;
+    for(const row of data.comparison){
+      pdf.setFontSize(11);pdf.setFont("helvetica","bold");
+      const heading=pdf.splitTextToSize(row.nombre+" | "+row.nivel,pageWidth-2*margin);
+      if(y+heading.length*5+18>pageHeight-20){safeAddImage(images.footer,0,pageHeight-7.9,210.1,7.9);next();}
+      pdf.text(heading,margin,y);y+=heading.length*5;
+      pdf.setFont("helvetica","normal");pdf.setFontSize(10);
+      pdf.text("Respuestas (primer criterio): "+row.muestra+" | Satisfacción: "+row.porcentajeSatisfaccion.toFixed(2)+"%",margin,y);y+=6;
+      for(const c of row.criterios){
+        const lines=pdf.splitTextToSize(c.nombre+": "+c.valor.toFixed(2)+"%",pageWidth-2*margin);
+        if(y+lines.length*4>pageHeight-20){safeAddImage(images.footer,0,pageHeight-7.9,210.1,7.9);next();}
+        pdf.text(lines,margin,y);y+=lines.length*4+1;
+      }
+      y+=7;
+    }
+  }
   y += 4;
   // Bloque horizontal de validación institucional.
   const qrSize = 29;
@@ -482,10 +503,10 @@ export const generarReportePDF = async (
   safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
   pdf.setFontSize(10);
   pdf.setTextColor(...COLORES.gris);
-  pdf.text(`Página ${pdf.getNumberOfPages()} de ${pdf.getNumberOfPages()}`, pageWidth - margin, pageHeight - 12, { align: "right" });
 
   // ============================================================
   // GUARDAR PDF
   // ============================================================
+  for(let page=2;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFont("helvetica","normal");pdf.setFontSize(10);pdf.setTextColor(...COLORES.gris);pdf.text("Página "+page+" de "+pdf.getNumberOfPages(),pageWidth-margin,pageHeight-12,{align:"right"});}
   return pdf.output("blob");
 };

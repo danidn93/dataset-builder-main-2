@@ -1,3 +1,4 @@
+import { targets, reportPayload, zipReports, download, safeName } from "@/lib/reportBatch";
 import { emitirInforme } from "@/lib/reportValidation";
 import { toast } from "sonner";
 import { useEffect, useRef, useState } from "react";
@@ -109,6 +110,10 @@ export default function Dashboard() {
   const [selectedCarIdx, setSelectedCarIdx] = useState(0);
   const [modalPDF, setModalPDF] = useState(false);
   const [issuingReport, setIssuingReport] = useState(false);
+  const [pdfLevel,setPdfLevel]=useState("carrera");
+  const [pdfMode,setPdfMode]=useState("individuales");
+  const [progress,setProgress]=useState("");
+  const [failedTargets,setFailedTargets]=useState<ReturnType<typeof targets>>([]);
   const [pdfFacultadIdx, setPdfFacultadIdx] = useState(0);
   const [pdfCarreraIdx, setPdfCarreraIdx] = useState(0);
   const [pdfTipo, setPdfTipo] = useState<"Docente" | "Estudiantil">("Estudiantil");
@@ -237,7 +242,8 @@ export default function Dashboard() {
           }
         );
         const conteoData = await conteoRes.json();
-        const conteo = conteoData[0]?.conteo || null;
+        const conteo = analisis.votos_por_numero || (dedicacionSeleccionada === "ALL" ? conteoData[0]?.conteo : null);
+        if(dedicacionSeleccionada !== "ALL" && analisis.dedicacion_aplicada !== dedicacionSeleccionada) throw Error("No se aplicó el filtro de dedicación");
 
         setData({
           global: analisis.global,
@@ -592,7 +598,7 @@ export default function Dashboard() {
         }}
       >
         <div className="flex flex-col sm:flex-row justify-end gap-3 mb-6">
-          <Dialog open={modalPDF} onOpenChange={setModalPDF}>
+          <Dialog open={modalPDF} onOpenChange={v=>{if(!issuingReport)setModalPDF(v);}}>
             <Button
               className="bg-accent hover:bg-accent/90 text-white rounded-lg h-12 text-base font-semibold font-aventura w-full sm:w-auto"
               onClick={() => setModalPDF(true)}
@@ -611,120 +617,42 @@ export default function Dashboard() {
               </DialogHeader>
 
               <div className="space-y-4 py-4">
-                <div>
-                  <label className="text-sm font-semibold font-avenir">
-                    Facultad:
-                  </label>
-                  <Select
-                    value={pdfFacultadIdx.toString()}
-                    onValueChange={(v) => {
-                      setPdfFacultadIdx(+v);
-                      setPdfCarreraIdx(0);
-                    }}
-                  >
-                    <SelectTrigger className="font-avenir">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {data.facultades.map((f, i) => (
-                        <SelectItem
-                          value={i.toString()}
-                          key={i}
-                          className="font-avenir"
-                        >
-                          {toTitle(f.nombre)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <label className="text-sm font-semibold font-avenir">
-                    Carrera:
-                  </label>
-                  <Select
-                    value={pdfCarreraIdx.toString()}
-                    onValueChange={(v) => setPdfCarreraIdx(+v)}
-                  >
-                    <SelectTrigger className="font-avenir">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {data.facultades[pdfFacultadIdx].carreras.map((c, i) => (
-                        <SelectItem
-                          key={i}
-                          value={i.toString()}
-                          className="font-avenir"
-                        >
-                          {toTitle(c.nombre)} ({c.total}%)
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <label className="text-sm font-semibold font-avenir">Tipo:</label>
-                  <Select value={pdfTipo} onValueChange={(v) => setPdfTipo(v as any)}>
-                    <SelectTrigger className="font-avenir">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Docente" className="font-avenir">
-                        Docente
-                      </SelectItem>
-                      <SelectItem value="Estudiantil" className="font-avenir">
-                        Estudiantil
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <Button
-                  className="w-full h-11 text-base font-semibold font-aventura"
-                  disabled={issuingReport}
-                  onClick={async () => {
-                    if (issuingReport || !versionId) return;
-                    setIssuingReport(true);
-                    try {
-
-                    const fac = data.facultades[pdfFacultadIdx];
-                    const car = fac.carreras[pdfCarreraIdx];
-
-                    const payload = {
-                      facultad: toTitle(fac.nombre),
-                      carrera: toTitle(car.nombre),
-                      periodo: data.periodo,
-                      conteo: data.conteo,
-                      criterios: data.criterios.map((c, idx) => ({
-                        nombre: c,
-                        valor: car.criterios[idx] ?? 0,
-                      })),
-                      promedioGeneral:
-                        car.criterios.reduce((a, x) => a + x, 0) / car.criterios.length,
-                      porcentajeSatisfaccion: car.total,
-                    };
-
-                    const assets = {
-                      portada: portadaImg,
-                      header: pdfTipo === "Docente" ? curvadocenteImg : curvaImg,
-                      footer: footerImg,
-                    };
-
-                    await emitirInforme(versionId, pdfTipo, payload, dedicacionSeleccionada,
-                      validation => pdfTipo === "Docente"
-                        ? generarReportePDFDocente(payload, assets, validation)
-                        : generarReportePDF(payload, assets, validation));
-                    setModalPDF(false);
-                    toast.success("Informe emitido correctamente");
-                    } catch (error) {
-                      toast.error(error instanceof Error ? error.message : "No se pudo emitir el informe");
-                    } finally { setIssuingReport(false); }
-                  }}
-                >
-                  <FileDown className="mr-2 h-4 w-4" /> {issuingReport ? "Emitiendo..." : "Generar Reporte"}
-                </Button>
+                <fieldset disabled={issuingReport} className="space-y-3">
+                  <label className="block text-sm font-semibold">Tipo de informe</label>
+                  <select className="w-full border rounded p-2" value={pdfTipo} onChange={e=>{setPdfTipo(e.target.value as "Docente"|"Estudiantil");setFailedTargets([]);}}><option>Estudiantil</option><option>Docente</option></select>
+                  <label className="block text-sm font-semibold">Nivel</label>
+                  <select className="w-full border rounded p-2" value={pdfLevel} onChange={e=>{setPdfLevel(e.target.value);setPdfCarreraIdx(-1);setFailedTargets([]);}}><option value="carrera">Por carrera</option><option value="facultad">Por facultad</option></select>
+                  <label className="block text-sm font-semibold">Facultad</label>
+                  <select className="w-full border rounded p-2" value={pdfFacultadIdx} onChange={e=>{setPdfFacultadIdx(+e.target.value);setPdfCarreraIdx(-1);setFailedTargets([]);}}><option value={-1}>Todas las facultades</option>{data.facultades.map((f,i)=><option key={i} value={i}>{toTitle(f.nombre)}</option>)}</select>
+                  {pdfLevel==="carrera"&&<><label className="block text-sm font-semibold">Carrera</label><select className="w-full border rounded p-2" value={pdfFacultadIdx<0?-1:pdfCarreraIdx} onChange={e=>{setPdfCarreraIdx(+e.target.value);setFailedTargets([]);}}><option value={-1}>Todas las carreras</option>{pdfFacultadIdx>=0&&data.facultades[pdfFacultadIdx]?.carreras.map((c,i)=><option key={i} value={i}>{toTitle(c.nombre)}</option>)}</select></>}
+                  {pdfLevel==="facultad"&&pdfFacultadIdx<0&&<><label className="block text-sm font-semibold">Modalidad</label><select className="w-full border rounded p-2" value={pdfMode} onChange={e=>{setPdfMode(e.target.value);setFailedTargets([]);}}><option value="individuales">Un informe por facultad (ZIP)</option><option value="general">Consolidado institucional (PDF)</option><option value="ambos">Facultades y consolidado (ZIP)</option></select></>}
+                </fieldset>
+                <p className="text-sm text-muted-foreground">{targets(data,pdfLevel,pdfFacultadIdx,pdfFacultadIdx<0?-1:pdfCarreraIdx,pdfMode).length} informes seleccionados</p>
+                {progress&&<p role="status" className="text-sm">{progress}</p>}
+                <Button className="w-full" disabled={issuingReport} onClick={async()=>{
+                  if(issuingReport||!versionId)return;
+                  const list=failedTargets.length?failedTargets:targets(data,pdfLevel,pdfFacultadIdx,pdfFacultadIdx<0?-1:pdfCarreraIdx,pdfMode);
+                  if(!list.length)return;
+                  setIssuingReport(true);setFailedTargets([]);
+                  const files:{name:string;blob:Blob}[]=[],failed:typeof list=[];
+                  const batch=pdfLevel==="carrera"?(pdfFacultadIdx<0||pdfCarreraIdx<0):pdfFacultadIdx<0&&pdfMode!=="general";
+                  try{
+                    for(let i=0;i<list.length;i++){
+                      const t=list[i];setProgress("Generando "+(i+1)+" de "+list.length+": "+(t.career||t.faculty?.nombre||"Institucional"));
+                      try{
+                        const payload=reportPayload(data,t);
+                        const assets={portada:portadaImg,header:pdfTipo==="Docente"?curvadocenteImg:curvaImg,footer:footerImg};
+                        const result=await emitirInforme(versionId,pdfTipo,payload,dedicacionSeleccionada,v=>pdfTipo==="Docente"?generarReportePDFDocente(payload,assets,v):generarReportePDF(payload,assets,v));
+                        const name=safeName(payload.carrera)+"_"+result.code+".pdf";
+                        files.push({name:batch&&t.scope==="carrera"?safeName(payload.facultad)+"/"+name:name,blob:result.blob});
+                      }catch(e){failed.push(t);console.error(e);}
+                    }
+                    setProgress("Preparando descarga...");
+                    if(files.length){if(batch||files.length>1)download(await zipReports(files),"Informes_"+pdfTipo+"_"+safeName(data.periodo)+".zip");else download(files[0].blob,files[0].name);}
+                    setFailedTargets(failed);setProgress(files.length+" emitidos; "+failed.length+" fallidos.");
+                    if(failed.length)toast.error("Algunos informes no se emitieron. Puede reintentar los fallidos.");else{toast.success("Informes emitidos");setModalPDF(false);}
+                  }catch(e){toast.error(e instanceof Error?e.message:"Error preparando descarga");}finally{setIssuingReport(false);}
+                }}><FileDown className="mr-2 h-4 w-4"/>{issuingReport?"Generando...":failedTargets.length?"Reintentar fallidos":"Generar informes"}</Button>
               </div>
             </DialogContent>
           </Dialog>

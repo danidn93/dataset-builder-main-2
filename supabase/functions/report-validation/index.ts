@@ -10,7 +10,7 @@ Deno.serve(async req=>{
   if(req.method==="GET"){
    const id=new URL(req.url).searchParams.get("id")||"";
    if(!uuid.test(id))return json({error:"Código no válido"},400);
-   const {data,error}=await db.from("issued_reports").select("id,code,tipo,facultad,carrera,periodo,dedicacion,sha256,estado,created_at").eq("id",id).maybeSingle();
+   const {data,error}=await db.from("issued_reports").select("id,code,scope,tipo,facultad,carrera,periodo,dedicacion,sha256,estado,created_at").eq("id",id).maybeSingle();
    if(error)throw error;
    if(!data)return json({error:"Informe no encontrado"},404);
    const signed=await db.storage.from("issued-reports").createSignedUrl(id+".pdf",300,{download:true});
@@ -40,7 +40,8 @@ Deno.serve(async req=>{
    if(re)throw re;
    return json({id,code:reservation.code,url,qr:await QRCode.toDataURL(url,{width:480,margin:4,errorCorrectionLevel:"M",color:{dark:"#1c3247",light:"#ffffff"}})});
   }
-  const id=get("id"),tipo=get("tipo"),pdf=body.get("pdf");
+  const id=get("id"),tipo=get("tipo"),pdf=body.get("pdf"),scope=get("scope")||"carrera";
+  if(!["carrera","facultad","institucional"].includes(scope))return json({error:"Alcance no válido"},400);
   if(!uuid.test(id)||!["Docente","Estudiantil"].includes(tipo)||!(pdf instanceof File)||pdf.size>10485760||pdf.size<5)return json({error:"Informe no válido"},400);
   const {data:reservation,error:re}=await db.from("report_code_reservations").select("code").eq("id",id).eq("issued_by",user.id).eq("version_id",versionId).maybeSingle();
   if(re)throw re;
@@ -52,7 +53,7 @@ Deno.serve(async req=>{
   if(Object.values(fields).some(v=>!v||v.length>500))return json({error:"Metadatos no válidos"},400);
   const upload=await db.storage.from("issued-reports").upload(id+".pdf",bytes,{contentType:"application/pdf",upsert:false});
   if(upload.error)throw upload.error;
-  const inserted=await db.from("issued_reports").insert({id,version_id:versionId,issued_by:user.id,tipo,sha256,code:reservation.code,...fields});
+  const inserted=await db.from("issued_reports").insert({id,version_id:versionId,issued_by:user.id,tipo,scope,sha256,code:reservation.code,...fields});
   if(inserted.error){await db.storage.from("issued-reports").remove([id+".pdf"]);throw inserted.error;}
   return json({id,sha256});
  }catch(e){console.error(e);return json({error:"No se pudo procesar el informe"},500);}
