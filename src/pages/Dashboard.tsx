@@ -19,7 +19,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { FileDown, Share2 } from "lucide-react";
+import { FileDown, Share2, FileChartColumn, FileArchive, FileText, Download } from "lucide-react";
 
 // IMÁGENES PDF (ajusta según tu proyecto)
 import portadaImg from "@/assets/pdf/portada.png?base64";
@@ -601,35 +601,59 @@ export default function Dashboard() {
           <Dialog open={modalPDF} onOpenChange={v=>{if(!issuingReport)setModalPDF(v);}}>
             <Button
               className="bg-accent hover:bg-accent/90 text-white rounded-lg h-12 text-base font-semibold font-aventura w-full sm:w-auto"
-              onClick={() => setModalPDF(true)}
+              onClick={() => { if (!failedTargets.length) setProgress(""); setModalPDF(true); }}
             >
               <FileDown className="mr-2 h-5 w-5" /> Generar PDF
             </Button>
 
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle className="font-aventura">
-                  Generar Reporte PDF
-                </DialogTitle>
-                <DialogDescription className="font-avenir">
-                  Selecciona facultad y carrera.
-                </DialogDescription>
+            <DialogContent className="w-[calc(100%-2rem)] sm:max-w-[680px] max-h-[90dvh] overflow-y-auto rounded-2xl p-6 gap-0">
+              <DialogHeader className="border-b border-border pb-5 pr-6 text-left">
+                <div className="flex items-center gap-3">
+                  <FileChartColumn className="h-6 w-6 shrink-0 text-[#1c3247]" />
+                  <div>
+                    <DialogTitle className="text-lg font-semibold text-[#1c3247]">Generar informes de satisfacción</DialogTitle>
+                    <DialogDescription className="mt-1">Configure el alcance de los informes.</DialogDescription>
+                  </div>
+                </div>
               </DialogHeader>
-
-              <div className="space-y-4 py-4">
-                <fieldset disabled={issuingReport} className="space-y-3">
-                  <label className="block text-sm font-semibold">Tipo de informe</label>
-                  <select className="w-full border rounded p-2" value={pdfTipo} onChange={e=>{setPdfTipo(e.target.value as "Docente"|"Estudiantil");setFailedTargets([]);}}><option>Estudiantil</option><option>Docente</option></select>
-                  <label className="block text-sm font-semibold">Nivel</label>
-                  <select className="w-full border rounded p-2" value={pdfLevel} onChange={e=>{setPdfLevel(e.target.value);setPdfCarreraIdx(-1);setFailedTargets([]);}}><option value="carrera">Por carrera</option><option value="facultad">Por facultad</option></select>
-                  <label className="block text-sm font-semibold">Facultad</label>
-                  <select className="w-full border rounded p-2" value={pdfFacultadIdx} onChange={e=>{setPdfFacultadIdx(+e.target.value);setPdfCarreraIdx(-1);setFailedTargets([]);}}><option value={-1}>Todas las facultades</option>{data.facultades.map((f,i)=><option key={i} value={i}>{toTitle(f.nombre)}</option>)}</select>
-                  {pdfLevel==="carrera"&&<><label className="block text-sm font-semibold">Carrera</label><select className="w-full border rounded p-2" value={pdfFacultadIdx<0?-1:pdfCarreraIdx} onChange={e=>{setPdfCarreraIdx(+e.target.value);setFailedTargets([]);}}><option value={-1}>Todas las carreras</option>{pdfFacultadIdx>=0&&data.facultades[pdfFacultadIdx]?.carreras.map((c,i)=><option key={i} value={i}>{toTitle(c.nombre)}</option>)}</select></>}
-                  {pdfLevel==="facultad"&&pdfFacultadIdx<0&&<><label className="block text-sm font-semibold">Modalidad</label><select className="w-full border rounded p-2" value={pdfMode} onChange={e=>{setPdfMode(e.target.value);setFailedTargets([]);}}><option value="individuales">Un informe por facultad (ZIP)</option><option value="general">Consolidado institucional (PDF)</option><option value="ambos">Facultades y consolidado (ZIP)</option></select></>}
+              <div className="space-y-5 pt-5">
+                <fieldset disabled={issuingReport} className="space-y-5 disabled:opacity-70">
+                  <fieldset className="space-y-3">
+                    <legend className="text-sm text-muted-foreground">Tipo de informe</legend>
+                    <div className="flex flex-wrap gap-x-6 gap-y-3">
+                      {(["Estudiantil","Docente"] as const).map(t=><label key={t} className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="report-type" className="h-4 w-4 accent-[#1c3247]" checked={pdfTipo===t} onChange={()=>{setPdfTipo(t);setFailedTargets([]);setProgress("");}}/>{t}</label>)}
+                    </div>
+                  </fieldset>
+                  <fieldset className="space-y-3">
+                    <legend className="text-sm text-muted-foreground">Nivel de generación</legend>
+                    {["carrera","facultad"].map(level=><label key={level} className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="report-level" className="h-4 w-4 accent-[#1c3247]" checked={pdfLevel===level} onChange={()=>{setPdfLevel(level);setPdfCarreraIdx(-1);setPdfMode("individuales");setFailedTargets([]);setProgress("");}}/>{level==="carrera"?"Por carrera":"Por facultad"}</label>)}
+                  </fieldset>
+                  <div className="space-y-2">
+                    <label htmlFor="report-faculty" className="text-sm text-muted-foreground">Facultad</label>
+                    <Select disabled={issuingReport} value={String(pdfFacultadIdx)} onValueChange={v=>{setPdfFacultadIdx(+v);setPdfCarreraIdx(-1);setFailedTargets([]);setProgress("");}}>
+                      <SelectTrigger id="report-faculty" className="h-10 rounded-full px-4"><SelectValue/></SelectTrigger>
+                      <SelectContent><SelectItem value="-1">Todas las facultades</SelectItem>{data.facultades.map((f,i)=><SelectItem key={i} value={String(i)}>{toTitle(f.nombre)}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  {pdfLevel==="carrera"&&<div className="space-y-2">
+                    <label htmlFor="report-career" className="text-sm text-muted-foreground">Carrera</label>
+                    <Select disabled={issuingReport||pdfFacultadIdx<0} value={String(pdfFacultadIdx<0?-1:pdfCarreraIdx)} onValueChange={v=>{setPdfCarreraIdx(+v);setFailedTargets([]);setProgress("");}}>
+                      <SelectTrigger id="report-career" className="h-10 rounded-full px-4"><SelectValue/></SelectTrigger>
+                      <SelectContent><SelectItem value="-1">Todas las carreras</SelectItem>{pdfFacultadIdx>=0&&data.facultades[pdfFacultadIdx]?.carreras.map((c,i)=><SelectItem key={i} value={String(i)}>{toTitle(c.nombre)}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>}
+                  {pdfLevel==="facultad"&&pdfFacultadIdx<0&&<fieldset className="space-y-3">
+                    <legend className="text-sm text-muted-foreground">Modalidad de generación</legend>
+                    {[["individuales","Un informe por cada facultad","Descarga masiva en ZIP."],["general","Informe general institucional","Un PDF consolidado de todas las facultades y carreras."],["ambos","Informes individuales y general","ZIP con los informes por facultad y el consolidado institucional."]].map(([value,title,description])=><label key={value} className="flex cursor-pointer items-start gap-3 text-sm"><input type="radio" name="report-mode" className="mt-1 h-4 w-4 shrink-0 accent-[#1c3247]" checked={pdfMode===value} onChange={()=>{setPdfMode(value);setFailedTargets([]);setProgress("");}}/><span><span className="block font-medium">{title}</span><span className="block text-xs text-muted-foreground mt-1">{description}</span></span></label>)}
+                  </fieldset>}
                 </fieldset>
-                <p className="text-sm text-muted-foreground">{targets(data,pdfLevel,pdfFacultadIdx,pdfFacultadIdx<0?-1:pdfCarreraIdx,pdfMode).length} informes seleccionados</p>
-                {progress&&<p role="status" className="text-sm">{progress}</p>}
-                <Button className="w-full" disabled={issuingReport} onClick={async()=>{
+                <div className="border-t border-border pt-5 flex items-center gap-3">
+                  {(pdfLevel==="carrera"?(pdfFacultadIdx<0||pdfCarreraIdx<0):pdfFacultadIdx<0&&pdfMode!=="general")?<FileArchive className="h-6 w-6 shrink-0 text-[#1c3247]"/>:<FileText className="h-6 w-6 shrink-0 text-[#1c3247]"/>}
+                  <div className="flex-1"><p className="text-sm font-semibold">Formato de descarga</p><p className="text-xs text-muted-foreground">{(pdfLevel==="carrera"?(pdfFacultadIdx<0||pdfCarreraIdx<0):pdfFacultadIdx<0&&pdfMode!=="general")?"Archivo ZIP con informes individuales":"Documento PDF"}</p></div>
+                  <span className="text-xs text-muted-foreground text-right">{failedTargets.length||targets(data,pdfLevel,pdfFacultadIdx,pdfFacultadIdx<0?-1:pdfCarreraIdx,pdfMode).length} informes</span>
+                </div>
+                {progress&&<div role="status" className="space-y-2 text-sm text-muted-foreground">{progress}{issuingReport&&<div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full w-1/3 animate-pulse rounded-full bg-[#1c3247]"/></div>}</div>}
+                <Button className="w-full h-11 rounded-lg bg-[#1c3247] hover:bg-[#264763] text-white" disabled={issuingReport} onClick={async()=>{
                   if(issuingReport||!versionId)return;
                   const list=failedTargets.length?failedTargets:targets(data,pdfLevel,pdfFacultadIdx,pdfFacultadIdx<0?-1:pdfCarreraIdx,pdfMode);
                   if(!list.length)return;
@@ -652,7 +676,7 @@ export default function Dashboard() {
                     setFailedTargets(failed);setProgress(files.length+" emitidos; "+failed.length+" fallidos.");
                     if(failed.length)toast.error("Algunos informes no se emitieron. Puede reintentar los fallidos.");else{toast.success("Informes emitidos");setModalPDF(false);}
                   }catch(e){toast.error(e instanceof Error?e.message:"Error preparando descarga");}finally{setIssuingReport(false);}
-                }}><FileDown className="mr-2 h-4 w-4"/>{issuingReport?"Generando...":failedTargets.length?"Reintentar fallidos":"Generar informes"}</Button>
+                }}><Download className="mr-2 h-4 w-4"/>{issuingReport?"Generando...":failedTargets.length?"Reintentar fallidos":"Generar informes"}</Button>
               </div>
             </DialogContent>
           </Dialog>
