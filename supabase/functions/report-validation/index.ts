@@ -38,6 +38,19 @@ Deno.serve(async req=>{
   const {data:dataset,error:de}=await caller.from("datasets").select("id").eq("id",version.dataset_id).maybeSingle();
   if(de){console.error("Dataset access:",de);return json({error:"No se pudo verificar el acceso al dataset"},403);}
   if(!dataset)return json({error:"No autorizado para este dataset"},403);
+  const fingerprint=get("fingerprint");
+  if(!/^[0-9a-f]{64}$/.test(fingerprint))return json({error:"Huella de contenido no válida"},400);
+  const identity={version_id:versionId,tipo:get("tipo"),scope:get("scope")||"carrera",facultad:get("facultad"),carrera:get("carrera"),periodo:get("periodo"),dedicacion:get("dedicacion"),fingerprint};
+  const findOriginal=async()=>{
+   const {data,error}=await db.from("issued_reports").select("id,code").match(identity).eq("estado","vigente").limit(1).maybeSingle();
+   if(error)throw error;
+   if(!data)return null;
+   const signed=await db.storage.from("issued-reports").createSignedUrl(data.id+".pdf",300);
+   if(signed.error)throw signed.error;
+   return {code:data.code,download:signed.data.signedUrl};
+  };
+  const original=await findOriginal();
+  if(original)return json(original);
   if(prepare){
    const origin=new URL(Deno.env.get("REPORT_PUBLIC_ORIGIN")||get("origin"));
    if(origin.protocol!=="https:" && !(origin.protocol==="http:"&&origin.hostname==="localhost"))return json({error:"Configure una URL pública HTTPS"},400);
@@ -59,8 +72,8 @@ Deno.serve(async req=>{
   if(Object.values(fields).some(v=>!v||v.length>500))return json({error:"Metadatos no válidos"},400);
   const upload=await db.storage.from("issued-reports").upload(id+".pdf",bytes,{contentType:"application/pdf",upsert:false});
   if(upload.error)throw upload.error;
-  const inserted=await db.from("issued_reports").insert({id,version_id:versionId,issued_by:user.id,tipo,scope,sha256,code:reservation.code,...fields});
-  if(inserted.error){await db.storage.from("issued-reports").remove([id+".pdf"]);throw inserted.error;}
+  const inserted=await db.from("issued_reports").insert({id,version_id:versionId,issued_by:user.id,tipo,scope,sha256,fingerprint,code:reservation.code,...fields});
+  if(inserted.error){await db.storage.from("issued-reports").remove([id+".pdf"]);if(inserted.error.code==="23505"){const existing=await findOriginal();if(existing)return json(existing);}throw inserted.error;}
   return json({id,sha256});
  }catch(e){console.error(e);return json({error:"No se pudo procesar el informe"},500);}
 });

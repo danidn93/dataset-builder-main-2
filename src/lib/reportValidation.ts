@@ -11,10 +11,15 @@ export async function emitirInforme(versionId: string, tipo: string, payload: { 
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error("Inicie sesión para emitir el informe.");
   const headers = { apikey: apiKey, Authorization: "Bearer " + session.access_token };
-  const validation = await responseJson(await fetch(endpoint, { method: "POST", headers: {...headers, "Content-Type":"application/json"}, body: JSON.stringify({ action:"prepare", versionId, origin: window.location.origin }) }));
+  const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload))))).map(b=>b.toString(16).padStart(2,"0")).join("");
+  const metadata = {tipo,scope:payload.scope||"carrera",facultad:payload.facultad,carrera:payload.carrera,periodo:payload.periodo,dedicacion,fingerprint};
+  const validation = await responseJson(await fetch(endpoint, { method: "POST", headers: {...headers, "Content-Type":"application/json"}, body: JSON.stringify({ action:"prepare", versionId, ...metadata, origin: window.location.origin }) }));
+  const original = async (download:string,code:string) => {const response=await fetch(download);if(!response.ok)throw Error("No se pudo recuperar el informe original");return {blob:await response.blob(),code};};
+  if(validation.download)return original(validation.download,validation.code);
   const pdf = await render(validation);
   const form = new FormData();
   form.append("id", validation.id);
+  form.append("fingerprint",fingerprint);
   form.append("versionId", versionId);
   form.append("tipo", tipo);
   form.append("scope", payload.scope || "carrera");
@@ -23,6 +28,7 @@ export async function emitirInforme(versionId: string, tipo: string, payload: { 
   form.append("periodo", payload.periodo);
   form.append("dedicacion", dedicacion);
   form.append("pdf", pdf, "informe.pdf");
-  await responseJson(await fetch(endpoint, {method:"POST",headers,body:form}));
+  const saved=await responseJson(await fetch(endpoint, {method:"POST",headers,body:form}));
+  if(saved.download)return original(saved.download,saved.code);
   return {blob:pdf,code:validation.code};
 }

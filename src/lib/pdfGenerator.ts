@@ -235,9 +235,9 @@ export const generarReportePDF = async (
   pdf.setTextColor(...COLORES.azulUnemi);
   pdf.text(`Facultad: ${data.facultad}`, margin, y);
   y += 8;
-  pdf.text(`Alcance: ${data.scope === "institucional" ? "Institucional" : data.scope === "facultad" ? "Facultad" : data.carrera}`, margin, y);
+  pdf.text(data.scope === "institucional" ? "Nivel: Institucional" : data.scope === "facultad" ? "Nivel: Facultad" : `Carrera: ${data.carrera}`, margin, y);
   y += 8;
-  pdf.text(`Periodo: ${data.periodo}`, margin, y);
+  pdf.text(`Periodo: ${data.periodo.replace(/\p{L}[\p{L}\p{M}]*/gu, (word) => word.toUpperCase() === "S" ? "S" : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())}`, margin, y);
   y += 15;
 
   // 1. Introducción
@@ -249,7 +249,7 @@ export const generarReportePDF = async (
   pdf.setFontSize(11);
   pdf.setTextColor(0, 0, 0);
 
-  const introText = `En el marco del fortalecimiento de la calidad académica y de los servicios institucionales, la Dirección de Aseguramiento de la Calidad aplicó la Encuesta de Satisfacción Estudiantil correspondiente al ${data.periodo} a ${subject} con el propósito de evaluar el nivel de satisfacción de los estudiantes y establecer acciones de mejora.`;
+  const introText = `En el marco del fortalecimiento de la calidad académica y de los servicios institucionales, la Dirección de Aseguramiento de la Calidad aplicó la Encuesta de Satisfacción Estudiantil correspondiente al ${data.periodo.replace(/\p{L}[\p{L}\p{M}]*/gu, (word) => word.toUpperCase() === "S" ? "S" : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())} a ${subject} con el propósito de evaluar el nivel de satisfacción de los estudiantes y establecer acciones de mejora.`;
   
   y = drawJustifiedText(pdf, introText, margin, y, pageWidth - 2 * margin);
   y += 5;
@@ -273,7 +273,7 @@ export const generarReportePDF = async (
     `Instrumento: Encuesta en línea con escala de Likert de 5 niveles: (20: Muy insatisfecho – 100: Muy satisfecho).`,
     `Población objetivo: Estudiantes de ${subject}.`,
     `Muestra efectiva: ${muestra} estudiantes respondieron la encuesta.`,
-    `Periodo de aplicación: ${data.periodo}`,
+    `Periodo de aplicación: ${data.periodo.replace(/\p{L}[\p{L}\p{M}]*/gu, (word) => word.toUpperCase() === "S" ? "S" : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())}`,
     `Criterios evaluados:`
   ];
 

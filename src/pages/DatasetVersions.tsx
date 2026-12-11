@@ -20,7 +20,8 @@ import {
   Calculator,
   Sparkles,
   RefreshCcw,
-  Loader2
+  Loader2,
+  Trash2
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/components/ui/sonner";
@@ -64,6 +65,8 @@ const DatasetVersions = () => {
   const [versions, setVersions] = useState<Version[]>([]);
   const [datasetName, setDatasetName] = useState("");
   const [loading, setLoading] = useState(true);
+  const [deleteVersion,setDeleteVersion]=useState<Version|null>(null);
+  const [deleting,setDeleting]=useState(false);
 
   const [analysisMap, setAnalysisMap] = useState<Record<string, number>>({});
   const [loadingAnalysisId, setLoadingAnalysisId] = useState<string | null>(null);
@@ -253,6 +256,7 @@ const DatasetVersions = () => {
                     </div>
 
                     <div className="flex gap-3 flex-wrap">
+                      <Button variant="outline" className="text-red-600 border-red-300" onClick={()=>setDeleteVersion(version)}><Trash2 className="mr-2 h-4 w-4"/>Eliminar versión</Button>
                       <Button
                         onClick={() =>
                           navigate(`/datasets/${datasetId}/versions/${version.id}/tables`)
@@ -396,6 +400,10 @@ const DatasetVersions = () => {
           </Card>
         )}
 
+        <Dialog open={!!deleteVersion} onOpenChange={open=>{if(!open&&!deleting)setDeleteVersion(null);}}>
+          <DialogContent><DialogHeader><DialogTitle>Eliminar versión v{deleteVersion?.version_number}</DialogTitle><DialogDescription>Se eliminarán los datos de esta versión y se renumerarán las restantes. Los PDF emitidos conservarán su validación. Esta acción no se puede deshacer.</DialogDescription></DialogHeader>
+          <div className="flex justify-end gap-2"><Button variant="outline" disabled={deleting} onClick={()=>setDeleteVersion(null)}>Cancelar</Button><Button variant="destructive" disabled={deleting} onClick={async()=>{if(!deleteVersion)return;setDeleting(true);try{const {error}=await (supabase as any).rpc("delete_dataset_version",{p_version_id:deleteVersion.id});if(error)throw error;setDeleteVersion(null);toast.success("Versión eliminada y numeración actualizada");await loadVersions();}catch(e:any){toast.error(e.message||"No se pudo eliminar");}finally{setDeleting(false);}}}>{deleting?"Eliminando...":"Eliminar definitivamente"}</Button></div></DialogContent>
+        </Dialog>
         <Dialog open={modalOpen} onOpenChange={setModalOpen}>
           <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
