@@ -291,22 +291,25 @@ export const generarReportePDF = async (
   const criterionWidth = pageWidth - margin - criterionTextX;
   const criterionLineHeight = 5;
   const methodologyBottom = pageHeight - 22;
-  const continueMethodology = () => {
+  const nextContentPage = () => {
     safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
     pdf.addPage();
     safeAddImage(images.portada, 0, 0, 210.1, 29);
     y = 45;
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(14);
-    pdf.setTextColor(...COLORES.azulUnemi);
-    pdf.text("2. Metodología (continuación)", margin, y);
-    y += 8;
+  };
+  const ensureSpace = (height: number) => { if (y + height > methodologyBottom) nextContentPage(); };
+  const flowText = (text: string, x = margin, width = pageWidth - 2 * margin) => {
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(11);
     pdf.setTextColor(0, 0, 0);
-    pdf.text("Criterios evaluados (continuación):", margin, y);
-    y += 8;
+    const lines: string[] = pdf.splitTextToSize(text, width);
+    for (const line of lines) {
+      ensureSpace(5);
+      pdf.text(line, x, y);
+      y += 5;
+    }
   };
+  const continueMethodology = nextContentPage;
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(11);
   pdf.setTextColor(0, 0, 0);
@@ -326,18 +329,8 @@ export const generarReportePDF = async (
     y += 2;
   });
 
-  // Footer desde página 3 (21.01cm x 0.79cm = 210mm x 7.9mm)
-  safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
-  pdf.setFontSize(10);
-  pdf.setTextColor(...COLORES.gris);
-
-  // ============================================================
-  // PÁGINA 4: RESULTADOS
-  // ============================================================
-  pdf.addPage();
-  // Header arriba
-  safeAddImage(images.portada, 0, 0, 210.1, 29);
-  y = 50;
+  y += 5;
+  ensureSpace(25);
 
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(16);
@@ -350,7 +343,7 @@ export const generarReportePDF = async (
   pdf.setTextColor(0, 0, 0);
   
   const resultadosText = "A continuación, se presentan los resultados obtenidos en cada uno de los criterios evaluados en la encuesta de satisfacción estudiantil. Estos reflejan la percepción de los estudiantes sobre diversos aspectos que inciden en su experiencia académica y formativa.";
-  y = drawJustifiedText(pdf, resultadosText, margin, y, pageWidth - 2 * margin);
+  flowText(resultadosText);
   y += 8;
 
   // Tres columnas dentro del ancho útil: criterio, barra y porcentaje.
@@ -361,17 +354,7 @@ export const generarReportePDF = async (
   const barStartX = margin + maxTextWidth + columnGap;
   const maxBarWidth = usableWidth - maxTextWidth - valueWidth - 2 * columnGap;
   const resultsBottom = pageHeight - 22;
-  const continueResults = () => {
-    safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
-    pdf.addPage();
-    safeAddImage(images.portada, 0, 0, 210.1, 29);
-    y = 45;
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(14);
-    pdf.setTextColor(...COLORES.azulUnemi);
-    pdf.text("3. Resultados (continuación)", margin, y);
-    y += 9;
-  };
+  const continueResults = nextContentPage;
   const criteriosOrdenados = [...data.criterios].sort((a, b) => a.valor - b.valor);
   for (const criterio of criteriosOrdenados) {
     pdf.setFont("helvetica", "normal");
@@ -408,7 +391,7 @@ export const generarReportePDF = async (
     }
   }
   y += 8;
-  if (y + 65 > resultsBottom) continueResults();
+  ensureSpace(20);
 
   // Porcentaje General de Satisfacción
   pdf.setFont("helvetica", "bold");
@@ -423,25 +406,15 @@ export const generarReportePDF = async (
   
   const satisfaccionText = `El promedio general de satisfacción obtenido por ${subject} fue de ${data.promedioGeneral.toFixed(2)} puntos sobre 5, equivalente a un ${data.porcentajeSatisfaccion.toFixed(1)}% de satisfacción global.`;
   const satisfaccionLines = pdf.splitTextToSize(satisfaccionText, pageWidth - 2 * margin);
-  y = drawJustifiedText(pdf, satisfaccionText, margin, y, pageWidth - 2 * margin);
+  flowText(satisfaccionText);
   y += 5;
 
   const fortalezasText = "Las fortalezas más destacadas se identifican según los promedios más altos de las áreas evaluadas, mientras que las oportunidades de mejora corresponden a los aspectos con puntuaciones más bajas.";
   const fortalezasLines = pdf.splitTextToSize(fortalezasText, pageWidth - 2 * margin);
-  y = drawJustifiedText(pdf, fortalezasText, margin, y, pageWidth - 2 * margin);
+  flowText(fortalezasText);
 
-  // Footer de página 4
-  safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
-  pdf.setFontSize(10);
-  pdf.setTextColor(...COLORES.gris);
-
-  // ============================================================
-  // PÁGINA 5: CONCLUSIONES Y RECOMENDACIONES
-  // ============================================================
-  pdf.addPage();
-  // Header arriba
-  safeAddImage(images.portada, 0, 0, 210.1, 29);
-  y = 50;
+  y += 7;
+  ensureSpace(25);
 
   // 4. Conclusiones
   pdf.setFont("helvetica", "bold");
@@ -462,11 +435,12 @@ export const generarReportePDF = async (
 
   conclusionesTexts.forEach((texto) => {
     const lines = pdf.splitTextToSize(texto, pageWidth - 2 * margin);
-    y = drawJustifiedText(pdf, texto, margin, y, pageWidth - 2 * margin);
+    flowText(texto);
     y += 5;
   });
 
-  y += 10;
+  y += 4;
+  ensureSpace(25);
 
   // 5. Recomendaciones (generadas dinámicamente)
   pdf.setFont("helvetica", "bold");
@@ -494,14 +468,14 @@ export const generarReportePDF = async (
 
   recomendaciones.forEach((rec, idx) => {
     const lines = pdf.splitTextToSize(`${idx + 1}. ${rec}`, pageWidth - 2 * margin - 5);
-    y = drawJustifiedText(pdf, `${idx + 1}. ${rec}`, margin + 5, y, pageWidth - 2 * margin - 5);
+    flowText(`${idx + 1}. ${rec}`, margin + 5, pageWidth - 2 * margin - 5);
     y += 5;
   });
 
   if (data.comparison?.length) {
-    safeAddImage(images.footer, 0, pageHeight - 7.9, 210.1, 7.9);
-    const next = () => {pdf.addPage();safeAddImage(images.portada,0,0,210.1,29);y=45;};
-    next();
+    y += 4;
+    ensureSpace(30);
+    const next = nextContentPage;
     pdf.setFont("helvetica","bold");pdf.setFontSize(15);pdf.setTextColor(...COLORES.azulUnemi);
     pdf.text("6. Resultados desagregados",margin,y);y+=10;
     for(const row of data.comparison){
@@ -514,7 +488,7 @@ export const generarReportePDF = async (
       for(const c of row.criterios){
         const lines=pdf.splitTextToSize(c.nombre+": "+c.valor.toFixed(2)+"%",pageWidth-2*margin);
         if(y+lines.length*4>pageHeight-20){safeAddImage(images.footer,0,pageHeight-7.9,210.1,7.9);next();}
-        pdf.text(lines,margin,y);y+=lines.length*4+1;
+        for(const line of lines){ensureSpace(4);pdf.text(line,margin,y);y+=4;} y+=1;
       }
       y+=7;
     }
