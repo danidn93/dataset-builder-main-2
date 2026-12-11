@@ -27,11 +27,17 @@ Deno.serve(async req=>{
   const get=(key:string)=>String(prepare?body[key]??"":body.get(key)??"");
   const versionId=get("versionId");
   if(!uuid.test(versionId))return json({error:"Versión no válida"},400);
-  const {data:version,error:ve}=await db.from("dataset_versions").select("dataset_id").eq("id",versionId).maybeSingle();
-  if(ve)throw ve;
-  const {data:dataset,error:de}=await db.from("datasets").select("user_id").eq("id",version?.dataset_id||versionId).maybeSingle();
-  if(de)throw de;
-  if(!version||dataset?.user_id!==user.id)return json({error:"No autorizado para esta versión"},403);
+  // Use the caller's actual RLS permissions, not a separate ownership rule.
+  const caller=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_ANON_KEY")!,{
+   global:{headers:{Authorization:"Bearer "+token}},
+   auth:{persistSession:false,autoRefreshToken:false}
+  });
+  const {data:version,error:ve}=await caller.from("dataset_versions").select("id,dataset_id").eq("id",versionId).maybeSingle();
+  if(ve){console.error("Version access:",ve);return json({error:"No se pudo verificar el acceso a la versión"},403);}
+  if(!version)return json({error:"No autorizado para esta versión"},403);
+  const {data:dataset,error:de}=await caller.from("datasets").select("id").eq("id",version.dataset_id).maybeSingle();
+  if(de){console.error("Dataset access:",de);return json({error:"No se pudo verificar el acceso al dataset"},403);}
+  if(!dataset)return json({error:"No autorizado para este dataset"},403);
   if(prepare){
    const origin=new URL(Deno.env.get("REPORT_PUBLIC_ORIGIN")||get("origin"));
    if(origin.protocol!=="https:" && !(origin.protocol==="http:"&&origin.hostname==="localhost"))return json({error:"Configure una URL pública HTTPS"},400);
